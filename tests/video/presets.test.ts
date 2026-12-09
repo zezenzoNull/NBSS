@@ -4,7 +4,8 @@ import { clipDuration, usableClips } from '../../src/features/video/types'
 import { clip } from './helpers'
 describe('video presets and estimates', () => {
   it('uses the specified bitrate and resolution ladder', () => {
-    expect(Object.values(PRESETS).map(s => [s.maxHeight, s.videoBitrate, s.audioBitrate])).toEqual([
+    expect([PRESETS.original, PRESETS.balanced].map(s => [s.maxHeight, s.videoBitrate, s.audioBitrate])).toEqual([[720, 2_500_000, 128_000], [720, 2_500_000, 128_000]])
+    expect([PRESETS.small, PRESETS.balanced, PRESETS.high].map(s => [s.maxHeight, s.videoBitrate, s.audioBitrate])).toEqual([
       [480, 1_000_000, 96_000], [720, 2_500_000, 128_000], [1080, 5_000_000, 160_000],
     ])
     Object.values(PRESETS).forEach(s => expect(() => validateSettings(s)).not.toThrow())

@@ -17,10 +17,16 @@ import { OrderPreview } from '../features/video/ui/OrderPreview'
 import { OutputSettings } from '../features/video/ui/OutputSettings'
 
 interface ExportResult { blob: Blob; url: string; name: string; duration: number; location: string; elapsed: number }
+/** Phones and PCs with ≤4 cores or ≤4 GB RAM start on Small so first exports finish quickly. */
+function weakDevice() {
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  return (nav.hardwareConcurrency || 8) <= 4 || (nav.deviceMemory ?? 8) <= 4
+}
+
 export default function VideoJoinerPage() {
   const [clips, setClips] = useState<ClipInfo[]>([])
   const [pending, setPending] = useState(new Set<string>())
-  const [settings, setSettings] = useState<JoinSettings>({ ...PRESETS.balanced })
+  const [settings, setSettings] = useState<JoinSettings>(() => ({ ...(weakDevice() ? PRESETS.small : PRESETS.balanced) }))
   const [forced, setForced] = useState<EngineId | 'auto'>('auto')
   const [selected, setSelected] = useState<EngineId | null>(null)
   const [free, setFree] = useState<number>()
@@ -43,7 +49,8 @@ export default function VideoJoinerPage() {
   const duration = valid.reduce((sum, clip) => sum + clipDuration(clip), 0)
   const totalBytes = clips.reduce((sum, clip) => sum + clip.sizeBytes, 0)
   const dimensions = outputDimensions(valid, settings.maxHeight)
-  const estimated = estimateOutputBytes(settings, duration)
+  const sourceBytes = valid.reduce((sum, clip) => sum + clip.sizeBytes * clipDuration(clip) / Math.max(clip.durationSec, 1e-6), 0)
+  const estimated = estimateOutputBytes(settings, duration, sourceBytes)
 
   useEffect(() => {
     alive.current = true

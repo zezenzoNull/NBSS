@@ -1,8 +1,9 @@
 import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget,
-  CanvasSink, Input, Mp4OutputFormat, Output, StreamTarget, VideoSample, VideoSampleSink, VideoSampleSource,
-  canEncodeAudio, canEncodeVideo, type InputAudioTrack, type InputVideoTrack } from 'mediabunny'
+  CanvasSink, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, StreamTarget, VideoSample,
+  VideoSampleSink, VideoSampleSource, canEncodeAudio, canEncodeVideo, type EncodedPacket, type InputAudioTrack,
+  type InputVideoTrack, type Rotation, type VideoCodec } from 'mediabunny'
 import { clipDuration, emptyClip, usableClips, type ClipInfo, type JoinSettings, type SinkDestination } from '../types'
-import { validateSettings } from '../presets'
+import { PRESETS, validateSettings } from '../presets'
 import { outputDimensions } from './dimensions'
 import { FramePlanner } from './framePlanner'
 import { audioChunkRange, mixStereo, resampleStereo, silence } from './audioConvert'
@@ -86,8 +87,18 @@ async function join(allClips: ClipInfo[], settings: JoinSettings, destination: S
   validateSettings(settings)
   const clips = usableClips(allClips)
   if (!clips.length) throw new Error('Add at least one readable video first.')
+  let copy: CopyFormat | null = null
+  if (settings.preset === 'original') {
+    copy = await copyFormat(clips).catch(() => null)
+    if (!copy) {
+      notice('These clips were recorded with different settings, so they are being re-compressed at Balanced quality (slower).')
+      settings = { ...PRESETS.balanced, keepAudio: settings.keepAudio, fit: settings.fit }
+    } else if (clips.some(c => c.trimStartSec > 0 || c.trimEndSec !== null)) {
+      notice('Original mode cuts at the camera’s key frames, so trimmed edges may move by up to about 2 seconds.')
+    }
+  }
   const { width, height } = outputDimensions(clips, settings.maxHeight)
-  if (!(await canEncodeVideo('avc', { width, height, frameRate: settings.fps, bitrate: settings.videoBitrate }))) {
+  if (!copy && !(await canEncodeVideo('avc', { width, height, frameRate: settings.fps, bitrate: settings.videoBitrate }))) {
     throw new Error(`H.264 encoding at ${width}×${height} is unavailable. Select the FFmpeg fallback or a smaller size.`)
   }
   if (settings.keepAudio) {
@@ -140,12 +151,13 @@ async function join(allClips: ClipInfo[], settings: JoinSettings, destination: S
         clipFraction: finalizing ? 1 : Math.max(0, Math.min(1, (mediaTime - offset) / clipDuration(clips[Math.min(index, clips.length - 1)]))),
         etaSec: mediaTime > 0 ? (total - mediaTime) * (now - started) / 1000 / mediaTime : undefined } })
     }
-    const videoSource = new VideoSampleSource({ codec: 'avc', bitrate: settings.videoBitrate,
+    const videoSource = copy ? new EncodedVideoPacketSource(copy.codec) : new VideoSampleSource({ codec: 'avc', bitrate: settings.videoBitrate,
       onEncodedPacket: p => { encodedVideo = Math.max(encodedVideo, p.timestamp + p.duration); report() } })
     const audioSource = settings.keepAudio ? new AudioSampleSource({ codec: 'aac', bitrate: settings.audioBitrate,
       onEncodedPacket: p => { encodedAudio = Math.max(encodedAudio, p.timestamp + p.duration); report() } }) : undefined
     // No timestamp snapping here: each trimmed clip ends at its exact media time.
-    output.addVideoTrack(videoSource)
+    output.addVideoTrack(videoSource, copy ? { rotation: copy.rotation } : undefined)
+    let firstPacket = true
     if (audioSource) output.addAudioTrack(audioSource)
     scope.postMessage({ type: 'progress', progress: { phase: 'preparing', clipIndex: 0, fraction: 0 } })
     await output.start()
@@ -164,14 +176,39 @@ async function join(allClips: ClipInfo[], settings: JoinSettings, destination: S
         }
         // Gate both producers to one second apart; concurrent loops alone do not bound muxer queues.
         const gate = new TrackGate(!!audioSource, signal)
+        let segment = { clip, duration }
         try {
-          await Promise.all([
-            encodeVideo(video, clip, duration, offset, settings, width, height, videoSource, gate, signal),
-            audioSource ? encodeAudio(audio, clip, duration, offset, audioSource, gate, signal) : Promise.resolve(),
-          ])
+          if (copy && videoSource instanceof EncodedVideoPacketSource) {
+            // Copy the camera's compressed packets between key frames; only the sound is re-encoded.
+            const sink = new EncodedPacketSink(video)
+            const range = await keyRange(sink, video, clip)
+            segment = { clip: { ...clip, trimStartSec: range.start, trimEndSec: range.end }, duration: range.end - range.start }
+            const base = offset, format = copy
+            await Promise.all([
+              (async () => {
+                try {
+                  for await (const packet of sink.packets(range.first, range.stop ?? undefined)) {
+                    signal.throwIfAborted()
+                    const time = Math.max(0, packet.timestamp - range.start)
+                    await videoSource.add(packet.clone({ timestamp: base + time }), firstPacket ? { decoderConfig: format.config } : undefined)
+                    firstPacket = false
+                    encodedVideo = Math.max(encodedVideo, base + time + packet.duration); report()
+                    await gate.advance(0, Math.min(segment.duration, time + packet.duration))
+                  }
+                  await gate.advance(0, segment.duration)
+                } catch (e) { gate.fail(e); throw e }
+              })(),
+              audioSource ? encodeAudio(audio, segment.clip, segment.duration, offset, audioSource, gate, signal) : Promise.resolve(),
+            ])
+          } else {
+            await Promise.all([
+              encodeVideo(video, clip, duration, offset, settings, width, height, videoSource as VideoSampleSource, gate, signal),
+              audioSource ? encodeAudio(audio, clip, duration, offset, audioSource, gate, signal) : Promise.resolve(),
+            ])
+          }
         } catch (e) { gate.fail(e); await output.cancel(); throw e }
+        offset += segment.duration
       } finally { input.dispose(); activeInput = undefined }
-      offset += duration
       report(true)
     }
     signal.throwIfAborted()
@@ -193,6 +230,47 @@ async function join(allClips: ClipInfo[], settings: JoinSettings, destination: S
     signal.removeEventListener('abort', cancel)
     await cancelPromise
   }
+}
+
+const notice = (message: string) => scope.postMessage({ type: 'notice', message })
+
+interface CopyFormat { codec: VideoCodec; config: VideoDecoderConfig; rotation: Rotation }
+const bytes = (b?: AllowSharedBufferSource) => !b ? new Uint8Array() : b instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && b instanceof SharedArrayBuffer)
+  ? new Uint8Array(b) : new Uint8Array((b as ArrayBufferView).buffer, (b as ArrayBufferView).byteOffset, (b as ArrayBufferView).byteLength)
+const sameBytes = (a?: AllowSharedBufferSource, b?: AllowSharedBufferSource) => {
+  const x = bytes(a), y = bytes(b)
+  return x.length === y.length && x.every((v, i) => v === y[i])
+}
+/** Clips can be copied without re-encoding only if every decoder sees the same stream format. */
+async function copyFormat(clips: ClipInfo[]): Promise<CopyFormat | null> {
+  let ref: (CopyFormat & { width: number; height: number }) | null = null
+  for (const clip of clips) {
+    const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(clip.file) })
+    try {
+      const track = await input.getPrimaryVideoTrack()
+      if (!track) return null
+      const [codec, config, width, height, rotation] = await Promise.all([track.getCodec(), track.getDecoderConfig(),
+        track.getCodedWidth(), track.getCodedHeight(), track.getRotation()])
+      if (!codec || !config || (codec !== 'avc' && codec !== 'hevc')) return null
+      if (!ref) ref = { codec, config, rotation, width, height }
+      else if (ref.codec !== codec || ref.width !== width || ref.height !== height || ref.rotation !== rotation ||
+        ref.config.codec !== config.codec || !sameBytes(ref.config.description, config.description)) return null
+    } finally { input.dispose() }
+  }
+  return ref && { codec: ref.codec, config: ref.config, rotation: ref.rotation }
+}
+/** Widen a trim to whole groups of pictures: start at the key frame at/before the trim, stop at the key frame at/after its end. */
+async function keyRange(sink: EncodedPacketSink, track: InputVideoTrack, clip: ClipInfo) {
+  const first = (await sink.getKeyPacket(clip.trimStartSec, { verifyKeyPackets: true })) ?? (await sink.getFirstPacket())
+  if (!first) throw new Error(`No video could be read from “${clip.name}”.`)
+  let stop: EncodedPacket | null = null
+  if (clip.trimEndSec !== null) {
+    const key = await sink.getKeyPacket(clip.trimEndSec, { verifyKeyPackets: true })
+    stop = key && key.timestamp >= clip.trimEndSec - 1e-6 ? key : key ? await sink.getNextKeyPacket(key, { verifyKeyPackets: true }) : null
+    if (stop && stop.timestamp <= first.timestamp) stop = null
+  }
+  const end = stop ? stop.timestamp : await track.computeDuration()
+  return { first, stop, start: first.timestamp, end: Math.max(end, first.timestamp + 1e-3) }
 }
 
 class TrackGate {
@@ -227,6 +305,13 @@ async function encodeVideo(track: InputVideoTrack, clip: ClipInfo, duration: num
   if (!context) throw new Error('Video drawing is unavailable. Select the FFmpeg fallback.')
   const planner = new FramePlanner(duration, settings.fps)
   let haveFrame = false
+  // Hold the latest decoded frame and draw it only if an output tick needs it, so 60 fps sources
+  // exported at 30 fps skip half the scaling work (a large saving on weak phones).
+  let held: VideoSample | null = null
+  const draw = (frame: VideoSample) => {
+    context.fillStyle = 'black'; context.fillRect(0, 0, width, height)
+    frame.drawWithFit(context, { fit: settings.fit }) // Mediabunny applies rotation and pixel aspect ratio.
+  }
   const emit = async (i: number) => {
     signal.throwIfAborted()
     const sample = new VideoSample(canvas, { timestamp: offset + planner.time(i), duration: planner.frameDuration(i) })
@@ -235,19 +320,24 @@ async function encodeVideo(track: InputVideoTrack, clip: ClipInfo, duration: num
   }
   try {
     for await (const frame of new VideoSampleSink(track).samples(clip.trimStartSec, clip.trimStartSec + duration)) {
-      try {
+      const previous = held
+      held = frame
+      haveFrame = true
+      if (previous) try {
         signal.throwIfAborted()
-        // Keep the previous canvas for gap filling; replace it only after all earlier ticks are emitted.
-        if (haveFrame) for (const i of planner.before(Math.max(0, frame.timestamp - clip.trimStartSec))) await emit(i)
-        context.fillStyle = 'black'; context.fillRect(0, 0, width, height)
-        frame.drawWithFit(context, { fit: settings.fit }) // Mediabunny applies rotation and pixel aspect ratio.
-        haveFrame = true
-      } finally { frame.close() }
+        // Ticks before this frame show the previous frame; draw it once, and not at all if no tick needs it.
+        let drawn = false
+        for (const i of planner.before(Math.max(0, frame.timestamp - clip.trimStartSec))) {
+          if (!drawn) { draw(previous); drawn = true }
+          await emit(i)
+        }
+      } finally { previous.close() }
     }
-    if (!haveFrame) throw new Error(`No frames could be decoded from “${clip.name}”. Try a different trim or FFmpeg.`)
-    for (const i of planner.finish()) await emit(i)
+    if (!haveFrame || !held) throw new Error(`No frames could be decoded from “${clip.name}”. Try a different trim or FFmpeg.`)
+    let drawn = false
+    for (const i of planner.finish()) { if (!drawn) { draw(held); drawn = true }; await emit(i) }
     await gate.advance(0, duration)
-  } catch (e) { gate.fail(e); throw e }
+  } catch (e) { gate.fail(e); throw e } finally { held?.close() }
 }
 
 async function encodeAudio(track: InputAudioTrack | null, clip: ClipInfo, duration: number, offset: number,

@@ -210,3 +210,16 @@ phone footage, thermal throttling, software-codec devices or 30-minute projects.
 
 Lead integration: retain the self-hosted core assets and worker ES build setting from
 the app shell. Native Media3 and crash-leftover OPFS cleanup remain follow-up work.
+
+## Speed on weaker phones and computers
+
+- **Original · fastest** preset: when every clip has the same codec, size, rotation and stream parameters
+  (normal for clips from one phone), the compressed video packets are copied between key frames and only the
+  sound is re-encoded. Trims snap to key frames (up to ~2 s). If the clips differ, the export falls back to
+  Balanced with a notice. WebCodecs uses Mediabunny `EncodedPacketSink` → `EncodedVideoPacketSource`; FFmpeg
+  uses the concat demuxer with `-c:v copy` (and retries as a normal re-encode if the copy fails).
+  Measured on 3 × 5 s 1080p30 clips: WebCodecs 0.7 s vs 1.7 s Balanced; FFmpeg 1.6 s vs 15.1 s Balanced.
+- Re-encode path draws a decoded frame only when an output frame needs it (60 fps sources at 30 fps skip
+  half the scaling work).
+- FFmpeg fallback uses x264 `superfast` (`ultrafast` for Small) and bilinear scaling.
+- Devices with ≤4 CPU cores or ≤4 GB RAM default to the Small preset.

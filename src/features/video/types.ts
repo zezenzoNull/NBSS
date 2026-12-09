@@ -5,7 +5,8 @@ export interface ClipInfo {
   fps: number | null; hasAudio: boolean; videoCodec: string | null; audioCodec: string | null
   thumbnailUrl: string | null; trimStartSec: number; trimEndSec: number | null; error?: string
 }
-export type QualityPreset = 'small' | 'balanced' | 'high' | 'custom'
+/** 'original' copies the camera's compressed video untouched when all clips match (fastest), else falls back to Balanced. */
+export type QualityPreset = 'original' | 'small' | 'balanced' | 'high' | 'custom'
 export interface JoinSettings {
   preset: QualityPreset; maxHeight: number; videoBitrate: number; fps: number
   keepAudio: boolean; audioBitrate: number; fit: 'contain' | 'cover'

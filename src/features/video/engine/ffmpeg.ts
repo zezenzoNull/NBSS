@@ -3,7 +3,8 @@ import { getFFmpeg, resetFFmpeg, subscribeFFmpegLog } from '../../../lib/ffmpeg'
 import { validateSettings } from '../presets'
 import { clipDuration, usableClips, type VideoEngine } from '../types'
 import { probeVideo } from './webcodecs'
-import { buildFFmpegArgs, parseFFmpegTime } from './filterGraph'
+import { PRESETS } from '../presets'
+import { buildConcatList, buildCopyArgs, buildFFmpegArgs, canStreamCopy, parseFFmpegTime } from './filterGraph'
 
 export const ffmpegEngine: VideoEngine = {
   id: 'ffmpeg',
@@ -13,6 +14,11 @@ export const ffmpegEngine: VideoEngine = {
     validateSettings(settings)
     const clips = usableClips(allClips)
     if (!clips.length) throw new Error('Add at least one readable video first.')
+    const copy = settings.preset === 'original' && canStreamCopy(clips, settings.keepAudio)
+    if (settings.preset === 'original' && !copy) {
+      opts.onNotice?.('These clips were recorded with different settings, so they are being re-compressed at Balanced quality (slower).')
+      settings = { ...PRESETS.balanced, keepAudio: settings.keepAudio, fit: settings.fit }
+    }
     opts.signal.throwIfAborted()
     const abort = () => { void resetFFmpeg() }
     opts.signal.addEventListener('abort', abort, { once: true })
@@ -43,7 +49,17 @@ export const ffmpegEngine: VideoEngine = {
       // Blob-backed File aliases avoid filename collisions without reading input bytes into RAM.
       await ff.mount(FFFSType.WORKERFS, { files: clips.map((c, i) => new File([c.file], `clip-${i}`)) }, mount)
       mounted = true
-      const code = await ff.exec(buildFFmpegArgs(clips, settings, mount, path))
+      const list = `/swar-list-${crypto.randomUUID()}.txt`
+      if (copy) await ff.writeFile(list, new TextEncoder().encode(buildConcatList(clips, mount)))
+      let code = await ff.exec(copy ? buildCopyArgs(list, settings, path) : buildFFmpegArgs(clips, settings, mount, path))
+      if (copy) {
+        await ff.deleteFile(list).catch(() => {})
+        if (code !== 0 && !opts.signal.aborted) {
+          // Streams that looked compatible but are not: fall back to a normal Balanced re-encode.
+          opts.onNotice?.('These clips could not be joined without re-compressing, so they are being re-compressed at Balanced quality.')
+          code = await ff.exec(buildFFmpegArgs(clips, { ...PRESETS.balanced, keepAudio: settings.keepAudio, fit: settings.fit }, mount, path))
+        }
+      }
       opts.signal.throwIfAborted()
       if (code !== 0) throw new Error(`FFmpeg could not finish (exit ${code}). Try Small quality, fewer clips, or WebCodecs. ${lastLines.slice(-2).join(' ')}`)
       opts.onProgress({ phase: 'finalizing', clipIndex: clips.length - 1, fraction: 1, clipFraction: 1 })
