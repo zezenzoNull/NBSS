@@ -10,7 +10,7 @@ const arg = (name, def) => {
   const i = process.argv.indexOf(name)
   return i > 0 ? process.argv[i + 1] : def
 }
-const base = arg('--base', process.env.BASE_PATH ?? '/swar-studio/')
+const base = arg('--base', process.env.BASE_PATH ?? '/NBSS/')
 const port = Number(arg('--port', process.env.PORT ?? 4173))
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const i = process.argv.indexOf('--base')
-const base = i > 0 ? process.argv[i + 1] : '/swar-studio/'
+const base = i > 0 ? process.argv[i + 1] : '/NBSS/'
 const results = []
 
 function run(name, cmd, env = {}) {
