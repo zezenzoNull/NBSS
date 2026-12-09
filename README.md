@@ -2,6 +2,25 @@
 
 A local audio restoration studio for old recordings and a video joiner for phone clips. Built with React 19, Vite 8, strict TypeScript, and Tailwind 4. Runs as a static website, installable PWA, or Capacitor Android app.
 
+## Live site
+
+[Open Swar Studio](https://zezenzonull.github.io/NBSS/) — repository `zezenzoNull/NBSS`, deployed under `/NBSS/` by `.github/workflows/deploy-pages.yml`. Deep links use hashes, for example [automatic restoration](https://zezenzonull.github.io/NBSS/#/audio/auto) and [video joiner](https://zezenzonull.github.io/NBSS/#/video). The deployed revision may differ from this worktree. Task F's live Edge checks were attempted but blocked by the execution environment's network policy; see [test results](docs/TESTING.md).
+
+## Features
+
+- Automatic local restoration: damage analysis, Gentle/Balanced/Strong presets, hiss/hum/click reduction, approximate declipping, tone/dynamics/loudness controls, mono preservation, loudness-matched A/B playback, and WAV/MP3/FLAC export. Listen before accepting repairs; synthetic bandwidth extension is optional and off by default.
+- Video joining: reorder, trim and preview clips; choose size/quality, crop or letterbox, keep/remove audio, and export H.264/AAC MP4. WebCodecs is selected by runtime probes, with a slower, memory-limited single-thread FFmpeg fallback. Long phone projects still need physical-device endurance testing.
+- PWA shell and offline DSP/WAV after a successful online load. MP3/FLAC and FFmpeg video need their initial core download online. Recent-project shortcuts do not preserve imported source media.
+- Advanced Studio is **in progress**; this worktree still has a placeholder route. **Android APK and optional AI backend are deferred.** Android build notes elsewhere in this README are infrastructure references, not a released APK claim.
+
+See the [platform feature matrix](docs/FEATURE_MATRIX.md), [testing guide](docs/TESTING.md), and [release checklist](docs/RELEASE.md). Original project code has an MIT grant; the deployed FFmpeg core is **GPL-2.0-or-later**, with unresolved release/source-distribution duties documented in [licences](docs/LICENSES.md).
+
+## Browser support
+
+Edge on Windows is the automated baseline. Chrome desktop uses the same browser APIs but has not been independently run in Task F. Chrome Android, Safari macOS/iOS, Firefox desktop/Android and installed PWAs need manual checks; API and codec support vary by browser, OS and hardware. A narrow mobile viewport is not a physical-phone test.
+
+Direct file saving uses `showSaveFilePicker` when available; other browsers use downloads. Video can use OPFS temporary output or a memory fallback. WebCodecs requires codec probes, and the app's global AudioEncoder gate sends older Safari and Firefox Android to FFmpeg. GitHub Pages has no COOP/COEP requirement because the shipped core is single-threaded. Offline caches may be evicted; importing a file again is required after reload. See [feature-specific limits](docs/FEATURE_MATRIX.md).
+
 ## Tools
 
 - **Audio Restoration:** automatic presets and an advanced studio for careful restoration of treasured recordings.
