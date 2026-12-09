@@ -36,6 +36,9 @@ export default defineConfig({
       globIgnores: ['ffmpeg/**'],
       maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       cleanupOutdatedCaches: true,
+      // Take control on first visit so the app works offline without an extra reload.
+      clientsClaim: true,
+      skipWaiting: true,
       navigateFallback: 'index.html',
       navigateFallbackDenylist: [/\/ffmpeg\//],
       runtimeCaching: [{
