@@ -36,3 +36,4 @@ keystore.properties
 .env
 .progress/
 .worktrees/
+listening-check/
