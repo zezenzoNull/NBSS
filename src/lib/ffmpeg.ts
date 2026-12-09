@@ -7,6 +7,26 @@ import { toBlobURL } from '@ffmpeg/util'
 
 let instance: Promise<FFmpeg> | null = null
 
+const logListeners = new WeakMap<FFmpeg, Map<(line: string) => void, (event: { message: string }) => void>>()
+
+/** Subscribe with a stable handler and dispose it in finally; repeated subscriptions are deduplicated. */
+export function subscribeFFmpegLog(ff: FFmpeg, onLog: (line: string) => void): () => void {
+  let listeners = logListeners.get(ff)
+  if (!listeners) { listeners = new Map(); logListeners.set(ff, listeners) }
+  if (!listeners.has(onLog)) {
+    const handler = ({ message }: { message: string }) => onLog(message)
+    listeners.set(onLog, handler)
+    ff.on('log', handler)
+  }
+  return () => removeFFmpegLog(ff, onLog)
+}
+
+export function removeFFmpegLog(ff: FFmpeg, onLog: (line: string) => void): void {
+  const listeners = logListeners.get(ff)
+  const handler = listeners?.get(onLog)
+  if (handler) { ff.off('log', handler); listeners?.delete(onLog) }
+}
+
 export function getFFmpeg(onLog?: (line: string) => void): Promise<FFmpeg> {
   if (!instance) {
     instance = (async () => {
@@ -21,7 +41,7 @@ export function getFFmpeg(onLog?: (line: string) => void): Promise<FFmpeg> {
     instance.catch(() => { instance = null })
   }
   return instance.then(ff => {
-    if (onLog) ff.on('log', ({ message }) => onLog(message))
+    if (onLog) subscribeFFmpegLog(ff, onLog)
     return ff
   })
 }
