@@ -23,6 +23,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       previousPath.current = location.pathname
     }
   }, [location.pathname])
+  if (location.pathname === '/audio/studio') {
+    return <><main id="main" tabIndex={-1}>{children}</main><PwaUpdate /></>
+  }
   return <div className="min-h-full bg-bg text-text">
     <a href="#main" onClick={event => {
       event.preventDefault()
