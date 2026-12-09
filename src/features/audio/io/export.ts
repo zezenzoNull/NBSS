@@ -4,6 +4,7 @@ import type { EncodeRequest, EncodeResponse } from './encode.worker'
 import type { WavDepth } from './wav'
 export interface ExportOptions { format: 'wav' | 'mp3' | 'flac'; sampleRate: number; depth: WavDepth; bitrate: number; vbr: false | 0 | 1 | 2; mono: boolean; dither?: boolean }
 export async function exportAudio(audio: AudioData, s: ExportOptions, onProgress?: (fraction: number, stage: string) => void, signal?: AbortSignal): Promise<Blob> {
+  if (s.format === 'flac' && !s.mono && audio.channels.length > 8) throw new Error('FLAC supports up to 8 channels. Choose WAV to keep all channels, or mix/extract channels first.')
   if (s.format === 'mp3' && ![32000, 44100, 48000].includes(s.sampleRate)) throw new Error('MP3 at these bitrates requires 32, 44.1 or 48 kHz. Choose 44.1/48 kHz, or use WAV/FLAC to keep the original rate.')
   const bytes = await new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
     const worker = new Worker(new URL('./encode.worker.ts', import.meta.url), { type: 'module' })
@@ -12,7 +13,7 @@ export async function exportAudio(audio: AudioData, s: ExportOptions, onProgress
     worker.onmessage = (e: MessageEvent<EncodeResponse>) => { const m = e.data; if (m.type === 'progress') { onProgress?.(m.fraction * (s.format === 'wav' ? 1 : 0.3), m.stage); return }; cleanup(); if (m.type === 'error') reject(new Error(m.message)); else resolve(m.bytes) }
     worker.onerror = e => { cleanup(); reject(new Error(e.message || 'Audio encoding worker failed.')) }
     // Structured clone preserves the playable result; encoding owns its copy inside the worker.
-    worker.postMessage({ audio, sampleRate: s.sampleRate, depth: s.format === 'mp3' ? 32 : s.depth, mono: s.mono, dither: s.dither } satisfies EncodeRequest)
+    worker.postMessage({ audio, sampleRate: s.sampleRate, depth: s.format === 'mp3' ? 32 : s.depth, mono: s.mono, stereo: s.format === 'mp3' && audio.channels.length > 2, dither: s.dither } satisfies EncodeRequest)
   })
   if (s.format === 'wav') { onProgress?.(1, 'Ready to save'); return new Blob([bytes], { type: 'audio/wav' }) }
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')

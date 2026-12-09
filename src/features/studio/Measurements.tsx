@@ -46,7 +46,7 @@ export default function Measurements({ kind, client, playback, range, revision, 
       <div className="loudness-grid">{['Momentary · LUFS', 'Short-term · LUFS', 'Integrated · LUFS', 'True peak · dBTP'].map((label, i) => <label key={label}>{label}<output className="lcd" ref={(e) => { if (e) values.current[i] = e }}>−∞</output></label>)}</div>
       <p>EBU R128 / BS.1770 · Document to playhead</p>
       {help && <p>Live readings follow the playhead: 400 ms momentary, 3 s short-term and gated integrated loudness from the file start. Seeking or looping reads that document position. True peak uses four-phase FIR interpolation; this is not a certified meter.</p>}
-    </> : stats && <table className="statistics-table"><thead><tr><th>Measurement</th>{stats.map((_, i) => <th key={i}>{stats.length === 1 ? 'Mono' : i === 0 ? 'Left' : 'Right'}</th>)}</tr></thead><tbody>
+    </> : stats && <table className="statistics-table"><thead><tr><th>Measurement</th>{stats.map((_, i) => <th key={i}>{stats.length === 1 ? 'Mono' : stats.length > 2 ? 'Ch ' + (i + 1) : i === 0 ? 'Left' : 'Right'}</th>)}</tr></thead><tbody>
       {(['Peak (dBFS)', 'RMS (dBFS)', 'DC offset (%)', 'Clipped samples', 'Zero crossings'] as const).map((name, row) => <tr key={name}><th>{name}</th>{stats.map((s, i) => <td key={i}>{[level(20 * Math.log10(s.peak)), level(20 * Math.log10(s.rms)), (s.dc * 100).toFixed(4), s.clipped.toLocaleString(), s.zeroCrossings.toLocaleString()][row]}</td>)}</tr>)}
     </tbody></table>}
     {kind === 'statistics' && help && <p>Values describe the current selection, or the whole file. Clipped samples count full-scale samples; Find Clipping also detects flat peaks below full scale.</p>}

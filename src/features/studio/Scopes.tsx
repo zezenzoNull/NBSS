@@ -27,7 +27,10 @@ export default function Scopes({
   const canvas = useRef<HTMLCanvasElement>(null),
     meterCanvas = useRef<HTMLCanvasElement>(null),
     digits = useRef<HTMLOutputElement>(null)
-  const hold = useRef([0, 0]),
+  const count = playback.channelCount, multi = count > 2
+  const meterWidth = multi ? Math.max(100, count * 12 + 26) : 76
+  const barWidth = multi ? 8 : 18, barStep = multi ? 12 : 24
+  const hold = useRef<number[]>(Array.from({ length: 32 }, () => 0)),
     clipped = useRef(false)
   useEffect(() => {
     let frame = 0
@@ -37,14 +40,14 @@ export default function Scopes({
       if (digits.current) digits.current.textContent = timeLabel(playback.position)
       const meter = meterCanvas.current?.getContext('2d')
       if (meter) {
-        const w = 76,
+        const w = meterWidth,
           h = 230
         meter.clearRect(0, 0, w, h)
         meter.fillStyle = '#141b12'
         meter.fillRect(0, 0, w, h)
-        for (let c = 0; c < Math.min(2, playback.channelCount); c++) {
+        for (let c = 0; c < count; c++) {
           values.fill(0)
-          playback.channels[c]?.getFloatTimeDomainData(values)
+          playback.meterValues(c, values)
           let peak = 0,
             energy = 0
           for (const v of values) {
@@ -52,7 +55,7 @@ export default function Scopes({
             energy += v * v
           }
           if (peak >= 0.9999) clipped.current = true
-          hold.current[c] = Math.max(peak, hold.current[c] * 0.998)
+          hold.current[c] = Math.max(peak, (hold.current[c] ?? 0) * 0.998)
           const peakDb = 20 * Math.log10(Math.max(1e-6, peak)),
             rmsDb = 10 * Math.log10(Math.max(1e-12, energy / values.length))
           for (let s = 0; s < 48; s++) {
@@ -65,22 +68,23 @@ export default function Scopes({
                 ? '#eddf29'
                 : '#29bd32'
               : '#263829'
-            meter.fillRect(6 + c * 24, 15 + s * 4, 18, 3)
+            meter.fillRect(6 + c * barStep, 15 + s * 4, barWidth, 3)
           }
           const peakY =
             15 + (Math.min(60, -20 * Math.log10(Math.max(1e-6, hold.current[c]))) / 60) * 192
           meter.fillStyle = '#eef9d4'
-          meter.fillRect(6 + c * 24, peakY, 18, 1)
+          meter.fillRect(6 + c * barStep, peakY, barWidth, 1)
           meter.fillStyle = '#82a5ef'
-          meter.fillRect(6 + c * 24, 15 + (Math.min(60, -rmsDb) / 60) * 192, 18, 2)
+          meter.fillRect(6 + c * barStep, 15 + (Math.min(60, -rmsDb) / 60) * 192, barWidth, 2)
         }
         meter.fillStyle = clipped.current ? '#ff2525' : '#561b15'
-        meter.fillRect(6, 3, 42, 7)
+        meter.fillRect(6, 3, multi ? count * barStep - 4 : 42, 7)
         meter.font = '9px Tahoma'
         meter.fillStyle = '#c4cbbf'
         for (let db = 0; db <= 60; db += 12)
-          meter.fillText(String(db ? -db : 0), 55, 19 + (db / 60) * 192)
-        meter.fillText(playback.channelCount === 1 ? 'Mono' : 'L    R', 9, 222)
+          meter.fillText(String(db ? -db : 0), multi ? w - 20 : 55, 19 + (db / 60) * 192)
+        if (multi) for (let c = 0; c < count; c++) meter.fillText(String(c + 1), 5 + c * barStep, 222)
+        else meter.fillText(playback.channelCount === 1 ? 'Mono' : 'L    R', 9, 222)
       }
       const ctx = canvas.current?.getContext('2d')
       if (ctx) {
@@ -125,21 +129,22 @@ export default function Scopes({
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [playback, spectrum, rate, cursor, meters, analyser, time])
+  }, [playback, spectrum, rate, cursor, meters, analyser, time, count, meterWidth, multi, barWidth, barStep])
   return (
     <>
       {meters && (
-        <aside className="meter-dock">
+        <aside className="meter-dock" style={multi ? { width: meterWidth + 8 } : undefined}>
           <div className="dock-caption">Play Meters</div>
           <canvas
             ref={meterCanvas}
-            width="76"
+            style={multi ? { width: meterWidth } : undefined}
+            width={meterWidth}
             height="230"
             aria-label="Live peak and RMS meters; click to reset peak hold"
             role="button"
             tabIndex={0}
             onClick={() => {
-              hold.current = [0, 0]
+              hold.current = Array.from({ length: 32 }, () => 0)
               clipped.current = false
             }}
             onKeyDown={(e) => {

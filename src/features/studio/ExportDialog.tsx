@@ -81,6 +81,7 @@ export default function ExportDialog({
     >
       <div className="process-dialog">
         <div className="process-settings">
+          {audio.channels.length > 2 && <p role="note">{options.format === 'mp3' ? 'MP3 will mix all channels to stereo for this export. The document keeps every channel.' : options.format === 'flac' && audio.channels.length > 8 ? 'FLAC supports up to 8 channels. Use WAV to keep every channel.' : `Output keeps all ${audio.channels.length} channels unless Mix to mono is selected.`}</p>}
           <fieldset disabled={busy}>
             <legend>Output file</legend>
             <label className="parameter">
@@ -104,7 +105,7 @@ export default function ExportDialog({
               >
                 <option value="wav">WAV</option>
                 <option value="mp3">MP3</option>
-                <option value="flac">FLAC</option>
+                <option value="flac" disabled={audio.channels.length > 8}>FLAC</option>
               </select>
             </label>
             <label className="parameter">

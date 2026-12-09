@@ -44,8 +44,12 @@ export default function BatchDialog({ ops, onClose }: { ops: EditOp[]; onClose: 
         let { audio } = await decodeAudio(rows[i].file, {
           signal: controller.signal,
           onProgress: (p) => update(i, 'Decoding', p),
+          maxChannels: 32,
+          approveLargeAudio: async bytes => window.confirm('This recording needs ' + (bytes / 1024 ** 3).toFixed(1) + ' GB of PCM memory plus editing space. Continue?'),
         })
-        if (mode === 'automatic') {
+        if (mode === 'automatic' && audio.channels.length > 2) {
+          audio = await studio.current.request('chain', { audio, ops: [{ type: 'autoRestore', start: 0, end: audio.channels[0].length, preset, intensity: 1 }] }, (p, s) => update(i, s, p))
+        } else if (mode === 'automatic') {
           const analyzed = await worker.current.analyze(audio, (p) =>
             update(i, p.stage, p.fraction)
           )
@@ -194,6 +198,7 @@ export default function BatchDialog({ ops, onClose }: { ops: EditOp[]; onClose: 
         )}
       </div>
       <p>
+        Multichannel WAV/FLAC retain channel order (FLAC supports at most 8). MP3 mixes to stereo. Layout-changing converter operations are omitted from batch chains.
         Each file is processed sequentially. Without a folder, allow multiple downloads in your
         browser. The effect chain uses full-file ranges and omits cuts, crops, silence, pasted
         audio and short-selection repairs. Noiseprints require the same sample rate.

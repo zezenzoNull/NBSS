@@ -195,7 +195,7 @@ export function definition(kind: EffectKind, channels = 2): Definition {
     case 'autoTrim':
       return { ...common, title: 'Auto Trim / Crop', fields: [number('threshold', 'Silence threshold (dBFS)', -50, -90, -10), number('keepMs', 'Keep padding (ms)', 50, 0, 2000)], help: 'Remove leading and trailing samples below the threshold. Keeps the chosen padding. Undo restores the full file.' }
     case 'repair':
-      return { ...common, title: 'Repair', fields: [choice('mode', 'Repair method', 'interpolate', [{ value: 'other', label: 'Copy Other Channel' }, { value: 'interpolate', label: 'Interpolate' }, { value: 'replace', label: 'Replace from preceding audio' }]), choice('channel', 'Destination channel', '0', channels === 1 ? [{value:'0',label:'Mono'}] : [{value:'0',label:'Left'},{value:'1',label:'Right'}])], help: 'Select up to 50 ms, with clean audio on both sides. Copy Other Channel copies the opposite stereo channel. Interpolate joins the boundary samples. Replace copies the same length of preceding audio.' }
+      return { ...common, title: 'Repair', fields: [choice('mode', 'Repair method', 'interpolate', [{ value: 'other', label: 'Copy Other Channel' }, { value: 'interpolate', label: 'Interpolate' }, { value: 'replace', label: 'Replace from preceding audio' }]), choice('channel', 'Destination channel', '0', channels === 1 ? [{value:'0',label:'Mono'}] : channels === 2 ? [{value:'0',label:'Left'},{value:'1',label:'Right'}] : Array.from({length:channels}, (_,c) => ({value:String(c),label:'Ch '+(c+1)})))], help: 'Select up to 50 ms, with clean audio on both sides. Copy Other Channel copies the opposite stereo channel. Interpolate joins the boundary samples. Replace copies the same length of preceding audio.' }
     case 'declip':
       return {
         ...common,
@@ -214,6 +214,8 @@ export function definition(kind: EffectKind, channels = 2): Definition {
         ],
         help: 'Only harmonics confirmed by the existing hum detector receive notches. Broad musical bass should stay intact; undetected or drifting hum may remain.',
       }
+    case 'silence':
+      return { ...common, title: 'Silence', fields: [], help: 'Replace the enabled channels in the selection with true silence.' }
     case 'dc':
       return {
         ...common,
@@ -382,6 +384,7 @@ export function makeEffect(
         harmonics: n('harmonics'),
         q: n('q'),
       }
+    case 'silence':
     case 'dc':
     case 'reverse':
       return { ...range, type: kind }

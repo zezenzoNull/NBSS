@@ -69,8 +69,24 @@ short repair and mono/stereo conversion. Render As exposes optional 16-bit TPDF
 dither and resampling without limiting. Worker DSP is covered by generated-WAV
 tests; the meter is not certified and repair is approximate. Full PCM is loaded.
 
-Above-two-channel editing and 32-channel recording remain deferred. ARA and VST/native
+Studio editing now supports 1–32 channels (Task I below). 32-channel recording remains deferred. ARA and VST/native
 plug-in hosting are unavailable. Settings clearing preserves projects/PCM; Delete
 project collects unreferenced assets. Legacy storage/cache names and /NBSS/ stay.
 See [STUDIO.md](STUDIO.md). Desktop Edge and Android emulation do not establish
 hardware Android, Safari or Firefox support.
+
+## Multichannel Studio update (Task I, 2026-12-10)
+
+| Capability | Implemented scope | Verification / limits |
+| --- | --- | --- |
+| Import/edit WAV and supported decoder formats | Studio 1–32 channels; Auto Restore remains 1–2 with a Studio suggestion | 6/32-channel generated WAV worker tests; six-channel FLAC browser import |
+| Waveforms and enabled channels | Numbered scrollable lanes, dimmed exclusions, all-channel overview; saved per-effect masks | Excluded Normalize channel remains sample-exact after export; history and project reload covered |
+| Monitor and Play Meters | Worker odd/even stereo mix; up to 32 original-channel meters | Bounded mix unit tests; 32-channel Edge playback; no speaker-layout interpretation |
+| Channel Converter | Extract, stereo/mono mix, separate WAV saves for multichannel documents | DSP and browser tests; prior mono/stereo converter retained |
+| Merge/append mono sources | Multiple-file Open or Insert > Audio Channel; new project, file order, silence padding | Equal rates required; combined maximum 32; imported sources remain local |
+| Export and batch | WAV up to 32, FLAC up to 8, MP3 explicit stereo/mono mix | FLAC cannot hold 9–32 channels; batch multichannel layout converters skipped |
+| Memory preflight | Warn above 1.5 GiB estimated PCM; bounded WAV header reads | Full PCM still resident; unknown-codec metadata may be unavailable; large-file/device endurance unverified |
+
+Mono/stereo unit and browser regressions are retained. Hardware Android, Safari,
+Firefox and installed-PWA multichannel behavior remain unverified. Recording,
+ARA and native plug-in hosting remain deferred. See [STUDIO.md](STUDIO.md).
