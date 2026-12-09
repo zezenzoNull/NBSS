@@ -7,7 +7,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(
 
 it('removes OPFS entries recursively and clears recents without touching user files or preferences', async () => {
   const removeEntry = vi.fn(async () => {})
-  const directory = { keys: async function* () { yield 'temp-video'; yield 'temp-audio' }, removeEntry }
+  const directory = { keys: async function* () { yield 'temp-video'; yield 'temp-audio'; yield 'swar-studio-source'; yield 'swar-studio-clipboard' }, removeEntry }
   vi.stubGlobal('indexedDB', {})
   Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => directory } })
   localStorage.setItem('swar.theme', 'light')

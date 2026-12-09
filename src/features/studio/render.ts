@@ -1,5 +1,6 @@
 import type { AudioData } from '../audio/dsp/types'
 import { spectralAttenuate, spectralRepair } from '../audio/dsp/spectralEdit'
+import { repairShort } from '../audio/dsp/studioTools'
 import { resample } from '../audio/dsp/resample'
 import { processEffect } from './effects'
 import { audioSlice, type EditOp, type Project, type SourceRef } from './project'
@@ -9,8 +10,7 @@ function splice(
   a: AudioData,
   start: number,
   end: number,
-  insert?: AudioData,
-  fade = false
+  insert?: AudioData
 ): AudioData {
   const count = a.channels[0].length - (end - start) + (insert?.channels[0].length ?? 0)
   const result = {
@@ -20,22 +20,6 @@ function splice(
       out.set(c.subarray(0, start))
       if (insert) out.set(insert.channels[ch] ?? insert.channels[0], start)
       out.set(c.subarray(end), start + (insert?.channels[0].length ?? 0))
-      if (fade)
-        for (const boundary of new Set([start, start + (insert?.channels[0].length ?? 0)])) {
-          // A symmetric 5 ms seam crossmix preserves sample count. At the seam both
-          // sides meet at their average; the original samples return at the outer edge.
-          // Unlike an overlapping paste, this deliberately does not shorten the file.
-          const n = Math.min(Math.round(a.sampleRate * 0.0025), boundary, out.length - boundary)
-          for (let i = 0; i < n; i++) {
-            const left = boundary - 1 - i,
-              right = boundary + i,
-              middle = (out[left] + out[right]) / 2
-            const t = n <= 1 ? 0 : i / (n - 1),
-              weight = t * t * (3 - 2 * t)
-            out[left] = middle + (out[left] - middle) * weight
-            out[right] = middle + (out[right] - middle) * weight
-          }
-        }
       return out
     }),
   }
@@ -51,7 +35,7 @@ export function applyOp(
     start = Math.min(length, Math.max(0, Math.round(op.start)))
   const end = 'end' in op ? Math.min(length, Math.max(start, Math.round(op.end))) : start
   if (op.type === 'cut' || op.type === 'delete')
-    return splice(a, start, end, undefined, op.boundaryFade)
+    return splice(a, start, end)
   if (op.type === 'crop') return audioSlice(a, start, end)
   if (op.type === 'insertSilence') {
     if (!Number.isInteger(op.frames) || op.frames < 1 || op.frames > a.sampleRate * 3600)
@@ -60,16 +44,16 @@ export function applyOp(
       a,
       start,
       start,
-      { sampleRate: a.sampleRate, channels: a.channels.map(() => new Float32Array(op.frames)) },
-      op.boundaryFade
+      { sampleRate: a.sampleRate, channels: a.channels.map(() => new Float32Array(op.frames)) }
     )
   }
   if (op.type === 'paste') {
     let clip = clips.get(sourceKey(op.clip))
     if (!clip) throw new Error('This project’s pasted audio is missing from local storage.')
     if (clip.sampleRate !== a.sampleRate) clip = resample(clip, a.sampleRate)
-    return splice(a, start, end, clip, op.boundaryFade)
+    return splice(a, start, end, clip)
   }
+  if (op.type === 'repair') return repairShort(a, start, end, op.mode, op.channel)
   // Spectral processing needs real context outside the time rectangle.
   if (op.type === 'spectralAttenuate') return spectralAttenuate(a, op, op.db)
   if (op.type === 'spectralRepair') return spectralRepair(a, op)

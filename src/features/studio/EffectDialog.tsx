@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react'
+import { useEffect, useState, type PointerEvent } from 'react'
 import type { EditOp, EffectOp, EqBand, SampleRange } from './project'
 import { eqCoefficients, responseDb, compressorGainDb } from './effects'
 import { biquad } from '../audio/dsp/biquad'
@@ -6,6 +6,7 @@ import ClassicDialog, { ClassicButton } from './ClassicDialog'
 
 export type EffectKind = EffectOp['type'] | 'insertSilence'
 type Values = Record<string, number | string | boolean>
+type Option = string | { value: string; label: string }
 type Field = {
   key: string
   label: string
@@ -13,7 +14,7 @@ type Field = {
   min?: number
   max?: number
   step?: number
-  options?: string[]
+  options?: Option[]
 }
 interface Definition {
   title: string
@@ -29,12 +30,14 @@ const number = (
   max: number,
   step = 1
 ): Field => ({ key, label, value, min, max, step })
-const choice = (key: string, label: string, value: string, options: string[]): Field => ({
+const choice = (key: string, label: string, value: string, options: Option[]): Field => ({
   key,
   label,
   value,
   options,
 })
+const optionLabels: Record<string, string> = {"peak":"Peak level","lufs":"Loudness (LUFS)","in":"Fade in","out":"Fade out","linear":"Linear","log":"Logarithmic","s":"Smooth (S-curve)","highpass":"High-pass (remove rumble)","lowpass":"Low-pass (remove hiss)","swap":"Swap left and right","monoMix":"Mix to mono","balance":"Pan / balance","gainL":"Left channel volume","gainR":"Right channel volume","invert":"Invert polarity","keepL":"Keep left channel only","keepR":"Keep right channel only","stereo":"Make stereo","gentle":"Gentle","balanced":"Balanced","strong":"Strong"}
+const labelOption = (value: string): Option => ({ value, label: optionLabels[value] ?? value })
 const bands: EqBand[] = [
   { type: 'lowShelf', hz: 100, db: 0, q: 0.707 },
   { type: 'peak', hz: 350, db: 0, q: 1 },
@@ -42,7 +45,7 @@ const bands: EqBand[] = [
   { type: 'peak', hz: 3500, db: 0, q: 1 },
   { type: 'highShelf', hz: 8000, db: 0, q: 0.707 },
 ]
-export function definition(kind: EffectKind): Definition {
+export function definition(kind: EffectKind, channels = 2): Definition {
   const common = {
     presets: [{ name: 'Default', values: {} }],
     help: 'Processing uses the selection, or the whole file when no range is selected. Preview does not change history. OK commits the edit. Undo is always available.',
@@ -64,7 +67,7 @@ export function definition(kind: EffectKind): Definition {
         ...common,
         title: 'Normalize',
         fields: [
-          choice('mode', 'Normalize to', 'peak', ['peak', 'lufs']),
+          choice('mode', 'Normalize to', 'peak', ['peak', 'lufs'].map(labelOption)),
           number('target', 'Target (dBFS / LUFS)', -1, -40, 0, 0.1),
         ],
         presets: [
@@ -78,8 +81,8 @@ export function definition(kind: EffectKind): Definition {
         ...common,
         title: 'Fade',
         fields: [
-          choice('direction', 'Direction', 'in', ['in', 'out']),
-          choice('shape', 'Curve', 'linear', ['linear', 'log', 's']),
+          choice('direction', 'Direction', 'in', ['in', 'out'].map(labelOption)),
+          choice('shape', 'Curve', 'linear', ['linear', 'log', 's'].map(labelOption)),
         ],
         presets: [
           { name: 'Linear fade in', values: { direction: 'in', shape: 'linear' } },
@@ -92,7 +95,7 @@ export function definition(kind: EffectKind): Definition {
         title: 'Parametric EQ',
         fields: [
           ...bands.flatMap((b, i) => [
-            number(`hz${i}`, `${i + 1}. ${b.type} — Hz`, b.hz, 20, 20000),
+            number(`hz${i}`, `${i + 1}. ${b.type === 'lowShelf' ? 'Low shelf' : b.type === 'highShelf' ? 'High shelf' : 'Peak band'} - Hz`, b.hz, 20, 20000),
             number(`db${i}`, `Band ${i + 1} gain (dB)`, b.db, -18, 18, 0.1),
             number(`q${i}`, `Band ${i + 1} Q`, b.q, 0.1, 10, 0.01),
           ]),
@@ -111,7 +114,7 @@ export function definition(kind: EffectKind): Definition {
         ...common,
         title: 'Filter',
         fields: [
-          choice('kind', 'Filter', 'highpass', ['highpass', 'lowpass']),
+          choice('kind', 'Filter', 'highpass', ['highpass', 'lowpass'].map(labelOption)),
           number('hz', 'Cutoff (Hz)', 60, 10, 20000),
           number('q', 'Q', 0.707, 0.1, 10, 0.01),
         ],
@@ -170,7 +173,7 @@ export function definition(kind: EffectKind): Definition {
             values: { amount: 8, sensitivity: 1.2, mode: 'Mode 2', smoothing: 0.92 },
           },
         ],
-        help: 'Select a noise-only pause and capture its noiseprint first. Select All before reducing the entire recording. Modes vary temporal smoothing: 0 fast, 1 normal, 2 smooth, 3 strongest smoothing. Strong reduction can damage vocals. Residual output commits the removed noise if enabled.',
+        help: 'Select a noise-only pause, click Capture noiseprint, then press Ctrl+A (the dialog stays open) and click OK. Modes vary temporal smoothing: 0 fast, 1 normal, 2 smooth, 3 strongest smoothing. Strong reduction can damage vocals. Residual output commits the removed noise if enabled.',
       }
     case 'declick':
       return {
@@ -187,11 +190,17 @@ export function definition(kind: EffectKind): Definition {
         ],
         help: 'AR residual detection and LSAR interpolation repair isolated gaps up to 2.5 ms. Width limits which detected gaps are repaired. Crackle runs a second, more sensitive blended pass. Wider pops may remain. Higher sensitivity may soften musical attacks; check Preview.',
       }
+    case 'dehiss':
+      return { ...common, title: 'DeHiss', fields: [number('amount', 'Hiss reduction (dB)', 3, 0, 6, 0.5)], help: 'Gentle broadband hiss reduction estimates its own noise floor and protects stable musical harmonics. No noiseprint is needed. Preview for softened attacks.' }
+    case 'autoTrim':
+      return { ...common, title: 'Auto Trim / Crop', fields: [number('threshold', 'Silence threshold (dBFS)', -50, -90, -10), number('keepMs', 'Keep padding (ms)', 50, 0, 2000)], help: 'Remove leading and trailing samples below the threshold. Keeps the chosen padding. Undo restores the full file.' }
+    case 'repair':
+      return { ...common, title: 'Repair', fields: [choice('mode', 'Repair method', 'interpolate', [{ value: 'other', label: 'Copy Other Channel' }, { value: 'interpolate', label: 'Interpolate' }, { value: 'replace', label: 'Replace from preceding audio' }]), choice('channel', 'Destination channel', '0', channels === 1 ? [{value:'0',label:'Mono'}] : [{value:'0',label:'Left'},{value:'1',label:'Right'}])], help: 'Select up to 50 ms, with clean audio on both sides. Copy Other Channel copies the opposite stereo channel. Interpolate joins the boundary samples. Replace copies the same length of preceding audio.' }
     case 'declip':
       return {
         ...common,
         title: 'Clipped Peak Restoration',
-        fields: [number('threshold', 'Clipping threshold (linear)', 0.999, 0.1, 1, 0.001)],
+        fields: [{ key: 'autoThreshold', label: 'Detect flattened peak level automatically', value: true }, number('threshold', 'Clipping threshold (linear)', 0.999, 0.1, 1, 0.001)],
         help: 'Constrained LSAR reconstructs short flat peaks. Set the threshold at the clipped plateau. Long clipped runs and file boundaries are deliberately left alone. Lost peaks are approximate.',
       }
     case 'dehum':
@@ -199,7 +208,7 @@ export function definition(kind: EffectKind): Definition {
         ...common,
         title: 'Hum Removal',
         fields: [
-          choice('base', 'Mains frequency (Hz)', '50', ['50', '60']),
+          choice('base', 'Mains frequency', '0', [{ value: '0', label: 'Auto-detect 50 / 60 Hz' }, { value: '50', label: '50 Hz' }, { value: '60', label: '60 Hz' }]),
           number('harmonics', 'Harmonics', 6, 1, 8),
           number('q', 'Notch Q', 40, 10, 100),
         ],
@@ -217,7 +226,7 @@ export function definition(kind: EffectKind): Definition {
         ...common,
         title: 'Channel Converter',
         fields: [
-          choice('action', 'Operation', 'swap', [
+          choice('action', 'Operation', channels === 1 ? 'invert' : 'swap', (channels === 1 ? ['invert', 'stereo'] : [
             'swap',
             'monoMix',
             'balance',
@@ -226,7 +235,7 @@ export function definition(kind: EffectKind): Definition {
             'invert',
             'keepL',
             'keepR',
-          ]),
+          ]).map(labelOption)),
           number('value', 'Balance (−1…1) or channel gain (dB)', 0, -24, 24, 0.1),
         ],
         help: 'Balance −1 = left, +1 = right; values are clamped to that range. Per-channel gain uses dB. Changes to channel count process the whole file.',
@@ -272,7 +281,7 @@ export function definition(kind: EffectKind): Definition {
         ...common,
         title: 'Auto Restore',
         fields: [
-          choice('preset', 'Restoration preset', 'balanced', ['gentle', 'balanced', 'strong']),
+          choice('preset', 'Restoration preset', 'balanced', ['gentle', 'balanced', 'strong'].map(labelOption)),
           number('intensity', 'Intensity (%)', 75, 0, 100),
           { key: 'vinyl', label: 'Vinyl chain (clicks, hiss and mains)', value: false },
         ],
@@ -357,13 +366,19 @@ export function makeEffect(
         maxMs: n('maxMs'),
         crackle: n('crackle'),
       }
+    case 'dehiss':
+      return { ...range, type: kind, amount: n('amount') }
+    case 'autoTrim':
+      return { ...range, type: kind, threshold: n('threshold'), keepMs: n('keepMs') }
+    case 'repair':
+      return { ...range, type: kind, mode: text('mode') as 'other' | 'interpolate' | 'replace', channel: n('channel') }
     case 'declip':
-      return { ...range, type: kind, threshold: n('threshold') }
+      return { ...range, type: kind, threshold: v.autoThreshold ? 0 : n('threshold') }
     case 'dehum':
       return {
         ...range,
         type: kind,
-        base: n('base') as 50 | 60,
+        base: n('base') as 0 | 50 | 60,
         harmonics: n('harmonics'),
         q: n('q'),
       }
@@ -394,7 +409,7 @@ export function makeEffect(
         type: kind,
         start: range.start,
         frames: Math.round(n('seconds') * rate),
-        boundaryFade: true,
+        boundaryFade: false,
       }
     case 'spectralAttenuate':
       return {
@@ -466,9 +481,10 @@ function EffectGraph({
   }
   const move = (e: PointerEvent<SVGSVGElement>) => {
     if (dragging < 0) return
-    const rect = e.currentTarget.getBoundingClientRect(),
-      x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
-      y = ((e.clientY - rect.top) / rect.height) * 110
+    const ctm = e.currentTarget.getScreenCTM()
+    if (!ctm) return
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse())
+    const x = Math.max(0, Math.min(1, p.x / 320)), y = Math.max(0, Math.min(110, p.y))
     onChange({
       [`hz${dragging}`]: Math.round(20 * (rate / 40) ** x),
       [`db${dragging}`]: Math.round(Math.max(-18, Math.min(18, (55 - y) / 2)) * 10) / 10,
@@ -521,6 +537,8 @@ export default function EffectDialog({
   spectral,
   busy,
   onCapture,
+  canCapture,
+  channelCount,
   onClose,
   onCommit,
   onPreview,
@@ -533,13 +551,15 @@ export default function EffectDialog({
   profile: number[]
   spectral: { lowHz: number; highHz: number; size: number }
   busy: boolean
-  onCapture: () => Promise<void>
+  onCapture: () => Promise<string | undefined>
+  canCapture: boolean
+  channelCount: number
   onClose: () => void
   onCommit: (op: EditOp) => void
   onPreview: (op: EditOp, bypass: boolean) => void
   onBypass: (value: boolean) => void
 }) {
-  const def = definition(kind),
+  const def = definition(kind, channelCount),
     defaults = Object.fromEntries(def.fields.map((f) => [f.key, f.value]))
   const [values, setValues] = useState<Values>({
       ...defaults,
@@ -547,6 +567,8 @@ export default function EffectDialog({
     }),
     [bypass, setBypass] = useState(false),
     [help, setHelp] = useState(false)
+  const [captureNext, setCaptureNext] = useState(false)
+  const [afterCapture, setAfterCapture] = useState<'preview' | 'commit'>()
   const [preset, setPreset] = useState(String(initialPreset)),
     [error, setError] = useState('')
   const change = (v: Values) => {
@@ -555,6 +577,7 @@ export default function EffectDialog({
   }
   const operation = () => makeEffect(kind, values, range, rate, profile, spectral)
   const visibleFields = def.fields
+    .filter((field) => !(kind === 'declip' && field.key === 'threshold' && values.autoThreshold))
     .filter(
       (field) =>
         kind !== 'channelOp' ||
@@ -566,7 +589,7 @@ export default function EffectDialog({
         ? { ...field, label: 'Balance (−1 left, +1 right)', min: -1, max: 1, step: 0.01 }
         : field
     )
-  const validate = () => {
+  const validate = (captured = false) => {
     for (const field of def.fields)
       if (typeof field.value === 'number') {
         const n = Number(values[field.key])
@@ -575,16 +598,37 @@ export default function EffectDialog({
           return false
         }
       }
-    if (kind === 'denoise' && !profile.length) {
+    if (kind === 'denoise' && !profile.length && !captured) {
       setError('Capture a noiseprint from a noise-only selection first.')
       return false
     }
     setError('')
     return true
   }
+  const submit = async (preview: boolean) => {
+    if (kind === 'denoise' && captureNext) {
+      const message = await onCapture()
+      if (message) { setError(message); return }
+      setCaptureNext(false)
+      // Wait for the parent's captured profile, rather than processing with stale props.
+      setAfterCapture(preview ? 'preview' : 'commit')
+      return
+    }
+    if (!validate()) return
+    if (preview) onPreview(operation(), bypass)
+    else onCommit(operation())
+  }
+  useEffect(() => {
+    if (!afterCapture || busy || !profile.length) return
+    setAfterCapture(undefined)
+    if (afterCapture === 'preview') onPreview(operation(), bypass)
+    else onCommit(operation())
+    // The capture transition reads the newly published profile exactly once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [afterCapture, busy, profile])
   return (
-    <ClassicDialog title={def.title} onClose={onClose} wide={kind === 'eq'}>
-      <div className="process-dialog">
+    <ClassicDialog title={def.title} onClose={onClose} wide={kind === 'eq'} modeless>
+      <form className="process-dialog" onSubmit={(e) => { e.preventDefault(); if (!busy) void submit(false) }}>
         <div className="process-settings">
           <label className="preset-label">
             Preset:{' '}
@@ -612,20 +656,20 @@ export default function EffectDialog({
                 <label>
                   <input
                     type="checkbox"
-                    checked={false}
-                    disabled={busy || range.start === range.end}
-                    onChange={() => void onCapture()}
+                    checked={captureNext}
+                    disabled={busy || !canCapture}
+                    onChange={(e) => setCaptureNext(e.target.checked)}
                   />{' '}
                   Capture noiseprint from selection
                 </label>
                 <ClassicButton
-                  disabled={busy || range.start === range.end}
-                  onClick={() => void onCapture()}
+                  disabled={busy || !canCapture}
+                  onClick={async () => { setError((await onCapture()) ?? ''); setCaptureNext(false) }}
                 >
                   Capture noiseprint
                 </ClassicButton>
                 <p>
-                  {profile.length
+                  {!canCapture ? 'Select a noise-only pause on the waveform first.' : profile.length
                     ? `${profile.length} power bins captured locally.`
                     : 'No noiseprint. Select a noise-only pause.'}
                 </p>
@@ -641,7 +685,7 @@ export default function EffectDialog({
                       onChange={(e) => change({ [field.key]: e.target.value })}
                     >
                       {field.options.map((o) => (
-                        <option key={o}>{o}</option>
+                        <option key={typeof o === 'string' ? o : o.value} value={typeof o === 'string' ? o : o.value}>{typeof o === 'string' ? o : o.label}</option>
                       ))}
                     </select>
                   ) : typeof field.value === 'boolean' ? (
@@ -709,9 +753,7 @@ export default function EffectDialog({
         <div className="dialog-buttons">
           <ClassicButton
             disabled={busy}
-            onClick={() => {
-              if (validate()) onCommit(operation())
-            }}
+            type="submit"
           >
             OK
           </ClassicButton>
@@ -723,15 +765,13 @@ export default function EffectDialog({
                 ? 'Audition the inserted silence at the cursor without committing.'
                 : 'Play the pending effect without changing history'
             }
-            onClick={() => {
-              if (validate()) onPreview(operation(), bypass)
-            }}
+            onClick={() => void submit(true)}
           >
             Preview
           </ClassicButton>
           <ClassicButton onClick={() => setHelp((v) => !v)}>Help</ClassicButton>
         </div>
-      </div>
+      </form>
     </ClassicDialog>
   )
 }

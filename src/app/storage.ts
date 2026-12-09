@@ -11,7 +11,8 @@ export async function clearLocalData(): Promise<void> {
     // DOM typings omit directory iteration unless DOM.Iterable is included.
     const names: string[] = []
     for await (const name of (root as unknown as DirectoryEntries).keys()) names.push(name)
-    for (const name of names) await root.removeEntry(name, { recursive: true })
+    // Legacy Studio prefixes are persistent project audio, not temporary media.
+    for (const name of names) if (!name.startsWith('swar-studio-')) await root.removeEntry(name, { recursive: true })
   }
   if (typeof indexedDB !== 'undefined') await clearRecent()
 }

@@ -1,13 +1,20 @@
+import type { LoudnessPoint, statistics } from '../audio/dsp/studioTools'
 import type { AudioData } from '../audio/dsp/types'
 import type { EditOp, Project, SourceRef } from './project'
 import type { SpectrogramOptions, SpectrogramTile } from './visuals'
 export interface RenderResult {
+  peak: number
   audio: AudioData
   overview: Float32Array[]
   spectrum: Float32Array
 }
 export interface Requests {
-  init: { audio: AudioData; name: string }
+  init: { audio: AudioData; name: string; format?: { bitDepth: number; float: boolean } }
+  retainClip: { clip: SourceRef }
+  trimBounds: { threshold: number; keepMs: number }
+  statistics: { start: number; end: number }
+  loudness: Record<string, never>
+  find: { from: number; kind: 'clipping' | 'glitch' }
   render: { project: Project }
   copy: { start: number; end: number }
   preview: { op: EditOp }
@@ -20,6 +27,11 @@ export interface Requests {
 export interface Results {
   init: { project: Project; result: RenderResult }
   render: RenderResult
+  retainClip: SourceRef
+  trimBounds: { start: number; end: number }
+  statistics: ReturnType<typeof statistics>
+  loudness: LoudnessPoint[]
+  find: { start: number; end: number } | undefined
   copy: SourceRef
   preview: { wet: AudioData; dry: AudioData }
   profile: number[]

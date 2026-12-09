@@ -1,7 +1,7 @@
 import { getFFmpeg } from '../../../lib/ffmpeg'
 import type { AudioData } from '../dsp/types'
 import type { DecodeRequest, DecodeResponse } from './decode.worker'
-export interface DecodedAudio { audio: AudioData; warnings: string[] }
+export interface DecodedAudio { audio: AudioData; warnings: string[]; format?: { bitDepth: number; float: boolean } }
 const aborted = () => new DOMException('Cancelled', 'AbortError')
 function inWorker(request: DecodeRequest, signal?: AbortSignal, onProgress?: (fraction: number) => void, onWarning?: (message: string) => void): Promise<DecodeResponse> {
   return new Promise((resolve, reject) => {
@@ -19,7 +19,7 @@ export async function decodeAudio(file: File, opts: { signal?: AbortSignal; onPr
   const warnings: string[] = [], check = () => { if (opts.signal?.aborted) throw aborted() }
   check()
   const decoded = await inWorker({ type: 'decode', file }, opts.signal, opts.onProgress, opts.onWarning)
-  const finish = (audio: AudioData) => { if (audio.channels[0].length / audio.sampleRate > 1800) warnings.push('This recording is longer than 30 minutes. Processing requires substantial memory and may be slow on a phone.'); return { audio, warnings } }
+  const finish = (audio: AudioData) => { if (audio.channels[0].length / audio.sampleRate > 1800) warnings.push('This recording is longer than 30 minutes. Processing requires substantial memory and may be slow on a phone.'); return { audio, warnings, format: decoded.type === 'decoded' ? decoded.format : undefined } }
   if (decoded.type === 'decoded') return finish(decoded.audio)
   check()
   try {

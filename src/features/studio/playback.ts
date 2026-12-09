@@ -14,6 +14,8 @@ export class StudioPlayback {
   private loopEnd = 0
   private loop = false
   private playing = false
+  private paused = false
+  private playStart = 0
   private generation = 0
   analyser?: AnalyserNode
   channels: AnalyserNode[] = []
@@ -52,6 +54,9 @@ export class StudioPlayback {
   get isPlaying() {
     return this.playing
   }
+  get isPaused() { return this.paused }
+  get channelCount() { return this.audio?.channels.length ?? 1 }
+  get range() { return { start: this.loopStart, end: this.end } }
   get position(): number {
     if (!this.playing || !this.context) return this.base
     const elapsed = this.context.currentTime - this.started
@@ -87,10 +92,13 @@ export class StudioPlayback {
     this.loopEnd = end
     this.loop = loop
     this.playing = true
+    this.paused = false
+    this.playStart = loopStart
     source.onended = () => {
       if (generation === this.generation && !loop) {
         this.base = end
         this.playing = false
+        this.paused = false
         source.disconnect()
       }
     }
@@ -98,6 +106,7 @@ export class StudioPlayback {
     else source.start(0, start, end - start)
   }
   pause() {
+    this.paused = this.playing || this.paused
     const pos = this.position
     this.generation++
     this.source?.stop()
@@ -108,7 +117,8 @@ export class StudioPlayback {
   }
   stop() {
     this.pause()
-    this.base = 0
+    this.base = this.playStart
+    this.paused = false
   }
   seek(seconds: number) {
     const playing = this.playing,
@@ -117,7 +127,12 @@ export class StudioPlayback {
       loopStart = this.loopStart
     this.pause()
     this.base = seconds
-    if (playing) void this.play(seconds, Math.max(seconds, end), loop, loopStart)
+    const duration = this.buffer?.duration ?? (this.audio ? this.audio.channels[0].length / this.audio.sampleRate : end)
+    const outside = seconds < loopStart || seconds >= end
+    if (playing) void this.play(seconds, outside ? duration : end, loop, outside ? seconds : loopStart)
+  }
+  setLooping(enabled: boolean) {
+    if (this.playing) void this.play(this.position, this.end, enabled, this.loopStart)
   }
   setLoopRegion(start: number, end: number, enabled: boolean) {
     if (!this.playing || end <= start) return
@@ -144,6 +159,7 @@ export class StudioPlayback {
     this.preview = undefined
     this.buffer = undefined
     this.base = 0
+    this.paused = false
   }
   dispose() {
     this.stop()

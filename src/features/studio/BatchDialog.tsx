@@ -28,7 +28,7 @@ export default function BatchDialog({ ops, onClose }: { ops: EditOp[]; onClose: 
     []
   )
   const chain = ops.filter(
-    (o) => !['cut', 'paste', 'delete', 'crop', 'insertSilence'].includes(o.type)
+    (o) => !['cut', 'paste', 'delete', 'crop', 'insertSilence', 'repair'].includes(o.type)
   )
   async function start() {
     const controller = new AbortController()
@@ -195,8 +195,8 @@ export default function BatchDialog({ ops, onClose }: { ops: EditOp[]; onClose: 
       </div>
       <p>
         Each file is processed sequentially. Without a folder, allow multiple downloads in your
-        browser. The effect chain uses full-file ranges and omits cuts, crops, silence and pasted
-        audio. Noiseprints require the same sample rate.
+        browser. The effect chain uses full-file ranges and omits cuts, crops, silence, pasted
+        audio and short-selection repairs. Noiseprints require the same sample rate.
       </p>
       <div className="batch-list">
         {rows.map((r, i) => (

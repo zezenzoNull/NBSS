@@ -5,7 +5,10 @@ export interface SampleRange {
   start: number
   end: number
 }
+export interface Annotation extends SampleRange { id: string; name: string }
 export interface SourceRef {
+  bitDepth?: number
+  float?: boolean
   opfsPath?: string
   idbKey?: string
   sampleRate: number
@@ -50,13 +53,16 @@ export type EffectOp = SampleRange &
       }
     | { type: 'declick'; sensitivity: number; maxMs?: number; crackle?: number }
     | { type: 'declip'; threshold: number }
-    | { type: 'dehum'; base: 50 | 60; harmonics: number; q: number }
+    | { type: 'dehum'; base: 0 | 50 | 60; harmonics: number; q: number }
+    | { type: 'dehiss'; amount: number }
+    | { type: 'autoTrim'; threshold: number; keepMs: number; trimStart?: number }
+    | { type: 'repair'; mode: 'other' | 'interpolate' | 'replace'; channel: number }
     | { type: 'dc' }
     | { type: 'spectralAttenuate'; lowHz: number; highHz: number; db: number; fftSize: number }
     | { type: 'spectralRepair'; lowHz: number; highHz: number; fftSize: number }
     | {
         type: 'channelOp'
-        action: 'swap' | 'monoMix' | 'balance' | 'gainL' | 'gainR' | 'invert' | 'keepL' | 'keepR'
+        action: 'swap' | 'monoMix' | 'balance' | 'gainL' | 'gainR' | 'invert' | 'keepL' | 'keepR' | 'stereo'
         value: number
       }
     | { type: 'timeStretch'; factor: number }
@@ -78,6 +84,8 @@ export interface Project {
   source: SourceRef
   ops: EditOp[]
   cursor: number
+  annotations?: Annotation[]
+  selectionHistory?: { before: SampleRange; after: SampleRange; annotationsBefore?: Annotation[]; annotationsAfter?: Annotation[] }[]
   selection: SampleRange
   view: {
     start: number
@@ -108,6 +116,13 @@ export function addOp(project: Project, op: EditOp): Project {
     ...project,
     ops: [...project.ops.slice(0, project.cursor), op],
     cursor: project.cursor + 1,
+    selectionHistory: [
+      ...(project.selectionHistory ?? project.ops.map((o) => ({
+        before: { start: o.start, end: 'end' in o ? o.end : o.start },
+        after: { start: o.start, end: 'end' in o ? o.end : o.start },
+      }))).slice(0, project.cursor),
+      { before: { ...project.selection }, after: { ...project.selection }, annotationsBefore: project.annotations, annotationsAfter: project.annotations },
+    ],
     updatedAt: Date.now(),
   }
 }
@@ -129,6 +144,9 @@ export function opName(op: EditOp): string {
     declick: 'Click and Crackle Removal',
     declip: 'Clipped Peak Restoration',
     dehum: 'Hum Removal',
+    dehiss: 'DeHiss',
+    autoTrim: 'Auto Trim / Crop',
+    repair: 'Repair',
     dc: 'DC Offset Removal',
     spectralAttenuate: 'Spectral Attenuation',
     spectralRepair: 'Spectral Repair',
@@ -173,7 +191,7 @@ export function parseProject(json: string): Project {
     p.view.end < p.view.start ||
     (!p.source.opfsPath && !p.source.idbKey)
   )
-    throw new Error('Invalid Swar project or unsupported version.')
+    throw new Error('Invalid NeeruAI project or unsupported version.')
   const finite = (value: unknown): boolean =>
     typeof value === 'number'
       ? Number.isFinite(value)
@@ -200,6 +218,9 @@ export function parseProject(json: string): Project {
     'declick',
     'declip',
     'dehum',
+    'dehiss',
+    'autoTrim',
+    'repair',
     'dc',
     'spectralAttenuate',
     'spectralRepair',

@@ -104,7 +104,7 @@ try {
     const writable = await handle.createWritable(); await writable.write('temporary'); await writable.close()
     db.close()
   })
-  await page.getByRole('link', { name: 'Swar Studio home' }).click()
+  await page.getByRole('link', { name: 'NeeruAI home' }).click()
   await page.getByText('Browser smoke project', { exact: true }).waitFor()
   await page.getByRole('link', { name: 'Settings', exact: true }).first().click()
   await page.getByRole('button', { name: 'Clear local data', exact: true }).click()
@@ -114,7 +114,7 @@ try {
     const root = await navigator.storage.getDirectory()
     return (await Array.fromAsync(root.keys())).length
   }), 0)
-  await page.getByRole('link', { name: 'Swar Studio home' }).click()
+  await page.getByRole('link', { name: 'NeeruAI home' }).click()
   await page.getByText('A fresh start', { exact: true }).waitFor()
   await context.setOffline(true)
   await page.reload()

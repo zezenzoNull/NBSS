@@ -1,4 +1,6 @@
 export type IconName =
+  | 'marker' | 'regions'
+  | 'hum' | 'hiss' | 'declip' | 'loudness' | 'statistics' | 'findClip' | 'findGlitch' | 'repair' | 'channels'
   | 'new'
   | 'open'
   | 'save'
@@ -14,6 +16,7 @@ export type IconName =
   | 'normalize'
   | 'noise'
   | 'click'
+  | 'playAll'
   | 'play'
   | 'pause'
   | 'stop'
@@ -25,6 +28,17 @@ export type IconName =
 /** Original 16px flat-colour toolbar artwork, no vendor assets. */
 export default function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, React.ReactNode> = {
+    marker: <path d="M3 1v14M4 1h9l-3 3 3 3H4" stroke="#6b4520" fill="#f3cb44"/>,
+    regions: <><path d="M2 2v12M14 2v12M2 3h12" stroke="#206b38"/><path d="M5 5h6v7H5z" fill="#cde2f6" stroke="#315d96"/></>,
+    hum: <><path d="M0 8Q2 0 4 8T8 8T12 8T16 8" stroke="#000080" fill="none"/><path d="M2 14L14 2" stroke="#b22" strokeWidth="2"/></>,
+    hiss: <><path d="M1 3h14M1 6h14M1 9h14M1 12h14" stroke="#888" strokeDasharray="1 2"/><path d="M3 14L13 2" stroke="#b22" strokeWidth="2"/></>,
+    declip: <><path d="M0 12L4 3h6l6 9" stroke="#b22" fill="none"/><path d="M4 3Q7-2 10 3" stroke="#15802a" fill="none"/></>,
+    loudness: <><path d="M2 15V7h3v8M7 15V2h3v13M12 15V5h3v10" fill="#278b32"/><path d="M7 2h3M12 5h3" stroke="#c22" strokeWidth="2"/></>,
+    statistics: <><path d="M2 1h12v14H2z" fill="white" stroke="#666"/><path d="M4 4h8M4 7h8M4 10h8M7 3v10" stroke="#204d98"/></>,
+    findClip: <><path d="M0 5h6V2h5v3h5" stroke="#b22" fill="none"/><circle cx="8" cy="9" r="4" fill="#d3edf9" stroke="#333"/><path d="M11 12l4 3" stroke="#333" strokeWidth="2"/></>,
+    findGlitch: <><path d="M0 6h4L6 0l2 12 2-6h6" stroke="#000080" fill="none"/><circle cx="9" cy="9" r="4" fill="#d3edf9" stroke="#333"/><path d="M12 12l3 3" stroke="#333" strokeWidth="2"/></>,
+    repair: <><path d="M1 6l5-5 9 9-5 5z" fill="#e3bf83" stroke="#805525"/><path d="M5 7l2-2 4 4-2 2z" fill="#f6ead0"/></>,
+    channels: <><path d="M0 4h12l-3-3m3 11H0l3 3" stroke="#174a96" fill="none"/><path d="M15 1v14" stroke="#666"/></>,
     new: (
       <>
         <path fill="white" stroke="#666" d="M4 1h6l3 3v11H4z" />
@@ -109,6 +123,7 @@ export default function Icon({ name }: { name: IconName }) {
         <path stroke="#c33" d="m10 1 5 5m0-5-5 5" />
       </>
     ),
+    playAll: (<><path fill="#238329" stroke="#16581b" d="m4 1 9 5-9 5z" /><path fill="#238329" d="M2 13h12v2H2z" /></>),
     play: <path fill="#238329" stroke="#16581b" d="m4 2 10 6-10 6z" />,
     pause: <path fill="#174a96" d="M3 2h4v12H3zM10 2h4v12h-4z" />,
     stop: <path fill="#183b8f" stroke="#123066" d="M3 3h10v10H3z" />,

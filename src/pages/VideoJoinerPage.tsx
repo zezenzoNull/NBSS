@@ -178,7 +178,7 @@ export default function VideoJoinerPage() {
     setClips([]); setPending(new Set()); setResult(undefined); setProgress(undefined); setPreview(false); setError(''); setMessage('')
   }
   return <main className="mx-auto max-w-4xl space-y-5 p-4 pb-20 text-text sm:p-6">
-    <div><Link to="/" className="inline-flex min-h-10 items-center text-accent">← Swar Studio</Link>
+    <div><Link to="/" className="inline-flex min-h-10 items-center text-accent">← NeeruAI</Link>
       <h1 className="text-3xl font-semibold">Video joiner & compressor</h1><p className="mt-2 text-muted">Put your phone clips in order and save one MP4. Processing stays on this device.</p></div>
     <section aria-labelledby="add-title" className="space-y-3"><h2 id="add-title" className="text-xl font-semibold">1. Add your clips</h2>
       <FileDropZone accept="video/*" multiple disabled={busy} onFiles={addFiles} title="Choose videos or drop them here" hint="MP4, MOV, WebM and other readable videos · 10–20 clips work best" />

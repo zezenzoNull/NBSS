@@ -59,14 +59,15 @@ describe('sample-accurate edits and history', () => {
     expect(paste(2, 2)).toEqual([0, 1, 9, 8, 2, 3, 4, 5, 6, 7])
     expect(paste(2, 5)).toEqual([0, 1, 9, 8, 5, 6, 7])
   })
-  it('crossmixes a discontinuous edit seam over 5 ms without changing duration', () => {
+  it('keeps legacy seam flags sample-exact without changing duration', () => {
     const a = {
       sampleRate: 8000,
       channels: [Float32Array.from({ length: 800 }, (_, i) => (i < 400 ? 0.5 : -0.5))],
     }
     const b = applyOp(a, { type: 'delete', start: 390, end: 410, boundaryFade: true }).channels[0]
     expect(b.length).toBe(780)
-    expect(b[389]).toBe(b[390])
+    expect(b[389]).toBe(0.5)
+    expect(b[390]).toBe(-0.5)
     expect(b[369]).toBe(0.5)
     expect(b[410]).toBe(-0.5)
   })

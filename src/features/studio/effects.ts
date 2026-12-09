@@ -4,6 +4,7 @@ import { removeDC } from '../audio/dsp/dc'
 import { repairClicks, denoiseWithTiming } from '../audio/dsp/studioControls'
 import { declip } from '../audio/dsp/declip'
 import { denoise } from '../audio/dsp/denoise'
+import { audibleRange, dehiss, detectMains } from '../audio/dsp/studioTools'
 import { removeHum } from '../audio/dsp/hum'
 import { limitTruePeak } from '../audio/dsp/limiter'
 import { timeStretch, pitchShift } from '../audio/dsp/wsola'
@@ -120,15 +121,25 @@ export function processEffect(
       removeDC(a)
       break
     case 'dehum':
-      removeHum(a, op.base, op.harmonics, op.q)
+      removeHum(a, op.base || detectMains(a), op.harmonics, op.q)
       break
+    case 'dehiss':
+      a = dehiss(a, op.amount)
+      break
+    case 'autoTrim': {
+      const r = audibleRange(a, op.threshold, op.keepMs)
+      a.channels = a.channels.map((c) => c.slice(r.start, r.end))
+      break
+    }
+    case 'repair':
+      throw new Error('Short repairs require surrounding audio context.')
     case 'declick':
       a.channels = a.channels.map((c) =>
         repairClicks(c, a.sampleRate, op.sensitivity, op.maxMs, op.crackle)
       )
       break
     case 'declip':
-      a.channels = a.channels.map((c) => declip(c, a.sampleRate, op.threshold).audio)
+      a.channels = a.channels.map((c) => declip(c, a.sampleRate, op.threshold || undefined).audio)
       break
     case 'denoise': {
       if (op.profileRate !== a.sampleRate)
@@ -169,7 +180,8 @@ export function processEffect(
     case 'channelOp': {
       const left = a.channels[0],
         right = a.channels[1] ?? left
-      if (op.action === 'swap' && a.channels.length === 2) a.channels = [right, left]
+      if (op.action === 'stereo' && a.channels.length === 1) a.channels = [left, left.slice()]
+      else if (op.action === 'swap' && a.channels.length === 2) a.channels = [right, left]
       else if (op.action === 'keepL') a.channels = [left]
       else if (op.action === 'keepR') a.channels = [right]
       else if (op.action === 'monoMix')
