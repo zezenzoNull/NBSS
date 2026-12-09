@@ -23,7 +23,11 @@ export interface OutputSink {
   /** Engine hands the result back without changing the contract's Promise<void>. */
   complete: (result: { blob?: Blob; handle?: FileSystemFileHandle; tempName?: string }) => Promise<void>
 }
-export interface JoinOptions { onProgress: (p: JoinProgress) => void; signal: AbortSignal }
+export interface JoinOptions {
+  onProgress: (p: JoinProgress) => void; signal: AbortSignal
+  /** Non-fatal problems the user should know about (e.g. a clip's audio had to be replaced). */
+  onNotice?: (message: string) => void
+}
 export interface VideoEngine {
   id: EngineId
   isSupported(): Promise<boolean>

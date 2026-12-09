@@ -139,7 +139,8 @@ export default function VideoJoinerPage() {
         if (alive.current) setResult({ blob, url, name, duration, location, elapsed: (performance.now() - started) / 1000 })
         // File-backed blob URLs still depend on this OPFS entry. Release it with the result,
         // after preview / Save again have finished, rather than invalidating the file here.
-      } }, { signal: abort.signal, onProgress: p => { if (alive.current) setProgress(p) } })
+      } }, { signal: abort.signal, onProgress: p => { if (alive.current) setProgress(p) },
+        onNotice: m => { if (alive.current) setMessage(m) } })
     } catch (e) {
       if (alive.current) {
         if (abort.signal.aborted || (e as DOMException)?.name === 'AbortError') setMessage('Export cancelled. Your clips are ready to try again.')

@@ -1,7 +1,21 @@
 import { emptyClip, type ClipInfo, type JoinSettings, type VideoEngine } from '../types'
 import type { WorkerRequest, WorkerResponse } from './protocol'
 
-function runWorker(request: WorkerRequest, signal?: AbortSignal, onProgress?: (response: Extract<WorkerResponse, { type: 'progress' }>) => void): Promise<WorkerResponse> {
+/** Decode a file's audio with the browser's media stack (AVFoundation on Apple, FFmpeg in Chrome).
+ * Used when WebCodecs' AudioDecoder fails. Reads the whole file, so it is only used per clip, on demand. */
+async function decodeAudioOnMain(file: File): Promise<{ sampleRate: number; channels: Float32Array[] }> {
+  const Ctx = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctx) throw new Error('This browser has no audio decoder available.')
+  const ctx = new Ctx()
+  try {
+    const buffer = await ctx.decodeAudioData(await file.arrayBuffer())
+    return { sampleRate: buffer.sampleRate,
+      channels: Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).slice()) }
+  } finally { void ctx.close().catch(() => {}) }
+}
+
+function runWorker(request: WorkerRequest, signal?: AbortSignal, onProgress?: (response: Extract<WorkerResponse, { type: 'progress' }>) => void,
+  onNotice?: (message: string) => void): Promise<WorkerResponse> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./join.worker.ts', import.meta.url), { type: 'module' })
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -16,6 +30,15 @@ function runWorker(request: WorkerRequest, signal?: AbortSignal, onProgress?: (r
     }
     worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       if (data.type === 'progress') { onProgress?.(data); return }
+      if (data.type === 'notice') { onNotice?.(data.message); return }
+      if (data.type === 'decodeAudio') {
+        const { requestId } = data
+        decodeAudioOnMain(data.file).then(
+          ({ sampleRate, channels }) => worker.postMessage({ type: 'decodedAudio', requestId, sampleRate, channels } satisfies WorkerRequest,
+            channels.map(c => c.buffer as ArrayBuffer)),
+          (e: unknown) => worker.postMessage({ type: 'decodedAudio', requestId, error: e instanceof Error ? e.message : String(e) } satisfies WorkerRequest))
+        return
+      }
       if (data.type === 'error') finish(undefined, data.aborted || signal?.aborted ? new DOMException('Export cancelled', 'AbortError') : new Error(data.message))
       else if (signal?.aborted) finish(undefined, new DOMException('Export cancelled', 'AbortError'))
       else finish(data)
@@ -47,7 +70,7 @@ export const webcodecsEngine: VideoEngine = {
   async join(clips, settings, sink, opts) {
     try {
       const response = await runWorker({ type: 'join', clips, settings, destination: sink.destination }, opts.signal,
-        ({ progress }) => opts.onProgress(progress))
+        ({ progress }) => opts.onProgress(progress), opts.onNotice)
       if (response.type !== 'done') throw new Error('The video worker did not return a finished file.')
       opts.signal.throwIfAborted()
       if (response.buffer) await sink.complete({ blob: new Blob([response.buffer], { type: 'video/mp4' }) })

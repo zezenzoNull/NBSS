@@ -5,7 +5,7 @@ import { clipDuration, emptyClip, usableClips, type ClipInfo, type JoinSettings,
 import { validateSettings } from '../presets'
 import { outputDimensions } from './dimensions'
 import { FramePlanner } from './framePlanner'
-import { audioChunkRange, resampleStereo, silence } from './audioConvert'
+import { audioChunkRange, mixStereo, resampleStereo, silence } from './audioConvert'
 import type { WorkerRequest, WorkerResponse } from './protocol'
 
 const scope = globalThis as unknown as {
@@ -13,8 +13,32 @@ const scope = globalThis as unknown as {
   postMessage: (message: WorkerResponse, transfer?: Transferable[]) => void
 }
 let controller: AbortController | undefined
+const pendingDecodes = new Map<number, { resolve: (v: { sampleRate: number; channels: Float32Array[] }) => void; reject: (e: Error) => void }>()
+let nextDecodeId = 1
+/** Ask the main thread to decode a clip's audio (it has AudioContext; workers don't). */
+function decodeAudioViaMain(file: File): Promise<{ sampleRate: number; channels: Float32Array[] }> {
+  return new Promise((resolve, reject) => {
+    const requestId = nextDecodeId++
+    pendingDecodes.set(requestId, { resolve, reject })
+    scope.postMessage({ type: 'decodeAudio', requestId, file })
+  })
+}
+/** Apple WebKit (Safari, and every browser on iOS incl. Chrome) — its WebCodecs AudioDecoder
+ * fails on some camera clips ("InternalAudioDecoderCocoa decoding failed"), so decode audio another way. */
+const webkitOnly = (() => {
+  const ua = typeof navigator === 'object' ? navigator.userAgent : ''
+  return /iPhone|iPad|iPod/.test(ua) || (/AppleWebKit/.test(ua) && !/(Chrome|Chromium|Edg|OPR|Firefox)\//.test(ua))
+})()
 scope.onmessage = ({ data }) => {
   if (data.type === 'cancel') { controller?.abort(); return }
+  if (data.type === 'decodedAudio') {
+    const pending = pendingDecodes.get(data.requestId)
+    pendingDecodes.delete(data.requestId)
+    if (!pending) return
+    if (data.error || !data.channels || !data.sampleRate) pending.reject(new Error(data.error ?? 'Audio decode failed'))
+    else pending.resolve({ sampleRate: data.sampleRate, channels: data.channels })
+    return
+  }
   void (async () => {
     if (data.type === 'probe') {
       const result = await probe(data.file)
@@ -134,7 +158,8 @@ async function join(allClips: ClipInfo[], settings: JoinSettings, destination: S
       try {
         const video = await input.getPrimaryVideoTrack()
         const audio = audioSource ? await input.getPrimaryAudioTrack() : null
-        if (!video || !(await video.canDecode()) || (audio && !(await audio.canDecode()))) {
+        // Audio that WebCodecs can't decode is handled by the main-thread fallback inside encodeAudio.
+        if (!video || !(await video.canDecode())) {
           throw new Error(`Cannot decode “${clip.name}” in WebCodecs. Select the FFmpeg fallback or convert this clip to H.264/AAC first.`)
         }
         // Gate both producers to one second apart; concurrent loops alone do not bound muxer queues.
@@ -242,8 +267,27 @@ async function encodeAudio(track: InputAudioTrack | null, clip: ClipInfo, durati
   const padTo = async (end: number) => {
     while (written < end) { const count = Math.min(4096, end - written); await emit(silence(count), count) }
   }
+  /** Fill [written, totalFrames) from a main-thread decode of the whole clip; silence if that fails too. */
+  const fallback = async () => {
+    let decoded: { sampleRate: number; channels: Float32Array[] }
+    try { decoded = await decodeAudioViaMain(clip.file) } catch {
+      scope.postMessage({ type: 'notice', message: `The sound of “${clip.name}” could not be decoded on this device, so that clip is silent in the merged video.` })
+      await padTo(totalFrames)
+      return
+    }
+    signal.throwIfAborted()
+    const [left, right] = mixStereo(decoded.channels)
+    while (written < totalFrames) {
+      const count = Math.min(4096, totalFrames - written)
+      const position = (clip.trimStartSec + written / 48_000) * decoded.sampleRate
+      if (position >= left.length) await emit(silence(count), count)
+      else await emit(resampleStereo([left, right], decoded.sampleRate, 48_000, count, position), count)
+    }
+  }
+  const useWebCodecs = !!track && !webkitOnly && await track.canDecode().catch(() => false)
   try {
-    if (track) for await (const sample of new AudioSampleSink(track).samples(clip.trimStartSec, clip.trimStartSec + duration)) {
+    if (track && !useWebCodecs) await fallback()
+    else if (track) try { for await (const sample of new AudioSampleSink(track).samples(clip.trimStartSec, clip.trimStartSec + duration)) {
       try {
         signal.throwIfAborted()
         const range = audioChunkRange(sample.timestamp, sample.duration, clip.trimStartSec, totalFrames)
@@ -258,6 +302,11 @@ async function encodeAudio(track: InputAudioTrack | null, clip: ClipInfo, durati
         const count = range.end - start
         await emit(resampleStereo(channels, sample.sampleRate, 48_000, count, position), count)
       } finally { sample.close() }
+    } } catch (e) {
+      // WebCodecs AudioDecoder failed mid-clip: continue from where it stopped with the main-thread decoder.
+      if (signal.aborted) throw e
+      console.warn('[video] AudioDecoder failed, using fallback decode for', clip.name, e)
+      await fallback()
     }
     await padTo(totalFrames)
     await gate.advance(1, duration)
