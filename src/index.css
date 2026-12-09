@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+/* Design tokens. Dark is the default; [data-theme="light"] on <html> switches. */
+@theme {
+  --color-bg: #0b0d12;
+  --color-surface: #141821;
+  --color-surface-2: #1c2230;
+  --color-border: #2a3142;
+  --color-text: #e8ebf2;
+  --color-muted: #9aa3b5;
+  --color-accent: #f2a93b;      /* warm amber: "historical warmth" */
+  --color-accent-fg: #1a1205;
+  --color-accent-2: #4fb3bf;    /* teal for "restored" signal */
+  --color-danger: #ef5d5d;
+  --color-success: #4cc38a;
+  --color-warning: #e8b64c;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans Devanagari", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+
+[data-theme="light"] {
+  --color-bg: #f5f6f9;
+  --color-surface: #ffffff;
+  --color-surface-2: #eef0f5;
+  --color-border: #d5d9e3;
+  --color-text: #141821;
+  --color-muted: #5a6478;
+  --color-accent: #b86e00;
+  --color-accent-fg: #ffffff;
+  --color-accent-2: #1f7c87;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+input[type="range"] { accent-color: var(--color-accent); }
