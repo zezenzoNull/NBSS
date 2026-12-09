@@ -1,0 +1,9 @@
+/* The shared light amber (#b86e00) is below 4.5:1 for small text on light
+   surfaces. Keep the token API while using an accessible amber in light mode. */
+[data-theme="light"] {
+  --color-accent: #965700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; }
+}

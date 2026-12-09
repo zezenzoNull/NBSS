@@ -1,4 +1,29 @@
-// Placeholder — replaced by the owning task (see docs/ARCHITECTURE.md).
+import { Link } from 'react-router-dom'
+import { Card, Notice } from '../components/ui'
+
+const licences = [
+  ['React', 'MIT', 'https://github.com/facebook/react/blob/main/LICENSE'],
+  ['Mediabunny', 'MPL-2.0', 'https://github.com/Vanilagy/mediabunny/blob/main/LICENSE'],
+  ['ffmpeg.wasm', 'MIT; FFmpeg core and bundled codecs: LGPL/GPL (build dependent)', 'https://github.com/ffmpegwasm/ffmpeg.wasm'],
+  ['FFmpeg', 'LGPL/GPL; redistribution obligations depend on the core build', 'https://ffmpeg.org/legal.html'],
+  ['@mediabunny/aac-encoder', 'LGPL-2.1+', 'https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder'],
+  ['dnd-kit', 'MIT', 'https://github.com/clauderic/dnd-kit/blob/master/LICENSE'],
+  ['Lucide', 'ISC', 'https://lucide.dev/license'],
+  ['Capacitor', 'MIT', 'https://github.com/ionic-team/capacitor/blob/main/LICENSE'],
+]
+
 export default function HelpPage() {
-  return <div className="p-6">Help (coming soon)</div>
+  return <div className="mx-auto max-w-3xl space-y-6">
+    <div><p className="mb-2 text-sm text-muted">Swar Studio</p><h1 className="text-3xl font-semibold tracking-tight">A little help, a better result.</h1><p className="mt-3 text-muted">A local audio restoration studio and video joiner for recordings worth keeping.</p></div>
+    <Card className="space-y-5">
+      <h2 className="text-xl font-semibold">Getting started</h2>
+      <section><h3 className="font-semibold"><Link to="/audio/auto" className="inline-flex min-h-10 items-center rounded text-accent underline underline-offset-4">Automatic Restoration</Link></h3><p className="mt-1 text-sm leading-relaxed text-muted">Import a recording, review the analysis, and choose a gentle, balanced, or strong preset. Preview and compare before exporting. Start gently: reducing noise too far can remove musical detail.</p></section>
+      <section><h3 className="font-semibold"><Link to="/audio/studio" className="inline-flex min-h-10 items-center rounded text-accent underline underline-offset-4">Advanced Studio</Link></h3><p className="mt-1 text-sm leading-relaxed text-muted">Open a recording, adjust the restoration modules, and audition the result. Use loudness-matched comparisons. Save your original separately and export a new file when you are happy.</p></section>
+      <section><h3 className="font-semibold"><Link to="/video" className="inline-flex min-h-10 items-center rounded text-accent underline underline-offset-4">Video Joiner</Link></h3><p className="mt-1 text-sm leading-relaxed text-muted">Select your clips, arrange their order, trim where needed, and choose an output quality. Review the estimated size and export. Keep the app open during long jobs; large collections need free storage and time.</p></section>
+    </Card>
+    <Card className="space-y-3"><h2 className="text-xl font-semibold">Your files stay with you</h2><p className="text-sm leading-relaxed text-muted">Core tools process audio and video locally on your device. Nothing is uploaded unless you explicitly enable an optional AI backend and choose an AI operation. The app shell only stores that backend preference; it does not connect or upload files.</p><p className="text-sm leading-relaxed text-muted">Preferences and recent-project shortcuts live in this browser. Temporary media may use app-private storage. Clear them in Settings. Offline app assets and the optional FFmpeg core download are cached locally. No account or analytics is required.</p><Link to="/settings" className="inline-flex min-h-11 items-center rounded text-accent underline underline-offset-4">Manage settings & storage</Link></Card>
+    <Notice title="Restore with care">Restoration is not remaking. Preserve the character, timbre, and dynamics of the original. Synthetic bandwidth extension generates an interpretation; it cannot recover original information that was never recorded. Only process recordings you have rights to use.</Notice>
+    <Card className="space-y-3"><h2 className="text-xl font-semibold">Browsers & installation</h2><p className="text-sm leading-relaxed text-muted">Use a current browser over HTTPS, or localhost during development. Codec, storage, and hardware support vary by browser and device. Video tools check capabilities at runtime; a slower FFmpeg fallback may be needed. Long phone videos can take substantial time and memory.</p><p className="text-sm leading-relaxed text-muted">When available, use “Install app” below or your browser’s install menu. On iPhone or iPad, use Safari’s Share → Add to Home Screen. The app shell works offline after its first successful load; FFmpeg becomes available offline after it has been downloaded and cached. Exported files should be saved outside browser storage, which the browser may evict.</p><p className="text-sm leading-relaxed text-muted">The Android wrapper uses the same local tools. Native codec and file-saving capabilities depend on the installed build. Keep source files backed up.</p></Card>
+    <Card id="licences" className="space-y-4"><h2 className="text-xl font-semibold">About & third-party licences</h2><p className="text-sm text-muted">Swar Studio is built with the following open-source projects. Follow each project’s licence and source notices when redistributing builds.</p><ul className="divide-y divide-border">{licences.map(([name, licence, href]) => <li key={name} className="py-3"><a href={href} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded font-medium underline underline-offset-4">{name}<span className="sr-only"> (opens a new tab)</span></a><p className="text-sm leading-relaxed text-muted">{licence}</p></li>)}</ul><p className="text-sm leading-relaxed text-muted">The FFmpeg core includes separately licensed libraries. Review the exact distributed core’s build configuration and corresponding source before distributing web or Android releases. No AI model weights are bundled with the app shell.</p></Card>
+  </div>
 }

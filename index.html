@@ -2,12 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%logo.svg" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>batra-sir-virtual-assistant</title>
+    <meta name="theme-color" content="#0b0d12" />
+    <meta name="description" content="Restore treasured recordings and combine videos in Swar Studio. Private, local processing on your device." />
+    <title>Swar Studio</title>
+    <script>
+      // Apply appearance before the first paint. Storage can be blocked in private mode.
+      try {
+        const choice = localStorage.getItem('swar.theme');
+        const theme = choice === 'dark' || choice === 'light' ? choice :
+          (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      } catch { document.documentElement.dataset.theme = 'dark'; }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>Swar Studio needs JavaScript to process media locally on your device.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

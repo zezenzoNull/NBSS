@@ -1,0 +1,98 @@
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Android project
+        run: |
+          if [ ! -f android/gradlew ]; then
+            echo '::error::Android project missing. Integrate the Android packaging workstream (android/gradlew) before building APKs.'
+            exit 1
+          fi
+          chmod +x android/gradlew
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build
+        env:
+          BASE_PATH: ./
+      - run: npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swar-studio-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check release signing configuration
+        id: signing
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Signing secrets are incomplete; only the debug APK will be built.'
+          fi
+      - name: Build signed release APK
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export SWAR_KEYSTORE="$RUNNER_TEMP/swar-release.jks"
+          export SWAR_SIGNING_SCRIPT="$RUNNER_TEMP/swar-signing.gradle"
+          trap 'rm -f "$SWAR_KEYSTORE" "$SWAR_SIGNING_SCRIPT"' EXIT
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$SWAR_KEYSTORE"
+          cat > "$SWAR_SIGNING_SCRIPT" <<'GRADLE'
+          gradle.projectsEvaluated {
+              gradle.rootProject.allprojects.each { p ->
+                  if (p.plugins.hasPlugin('com.android.application')) {
+                      def signing = p.android.signingConfigs.maybeCreate('swarCiRelease')
+                      signing.storeFile = new File(System.getenv('SWAR_KEYSTORE'))
+                      signing.storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                      signing.keyAlias = System.getenv('ANDROID_KEY_ALIAS')
+                      signing.keyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+                      p.android.buildTypes.getByName('release').signingConfig = signing
+                  }
+              }
+          }
+          GRADLE
+          ./gradlew --init-script "$SWAR_SIGNING_SCRIPT" assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          name: swar-studio-release
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
