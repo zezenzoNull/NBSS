@@ -1,3 +1,4 @@
+import { unlockAudio } from '../../../lib/audioUnlock'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AnalyzedAudio, RestoredAudio } from '../workerClient'
 export type ComparisonSide = 'original' | 'restored'
@@ -31,6 +32,7 @@ export function useABPlayer(original: AnalyzedAudio, restored: RestoredAudio) {
   }, [original.audio, restored.audio])
   const startAt = useCallback(async (at: number) => {
     if (starting.current) return
+    unlockAudio(session.current?.context) // inside the tap, before any await (iPhone)
     starting.current = true
     try {
       setError(''); const s = await ensureSession(); stopSources(); const offset = Math.max(0, Math.min(duration - 0.001, at >= duration ? 0 : at)), start = s.context.currentTime + 0.025
