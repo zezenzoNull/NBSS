@@ -1,4 +1,4 @@
-# Swar Studio — Architecture & Contracts
+# NeeruAI — Architecture & Contracts
 
 One static web app (React 19 + Vite 8 + TypeScript strict + Tailwind 4) that is:
 - deployed to **GitHub Pages** (no server needed for any core feature),

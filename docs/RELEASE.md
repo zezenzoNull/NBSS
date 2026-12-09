@@ -1,6 +1,6 @@
 # Pages release guide
 
-The configured target is [Swar Studio on GitHub Pages](https://zezenzonull.github.io/NBSS/),
+The configured target is [NeeruAI on GitHub Pages](https://zezenzonull.github.io/NBSS/),
 repository `zezenzoNull/NBSS`, URL base **`/NBSS/`**. Android and the optional AI
 backend are deferred. Current validation and outstanding issues are in [TESTING.md](TESTING.md).
 

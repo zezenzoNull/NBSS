@@ -142,7 +142,7 @@ export default function VideoJoinerPage() {
         if (!value.handle) {
           const saved = await saveVideoBlob(blob, name)
           location = saved.method === 'cancelled' ? 'Save cancelled · use Save again' : saved.method === 'native'
-            ? saved.location ?? 'Documents/SwarStudio' : saved.method === 'download' ? 'Download offered · check your Downloads folder' : 'Saved to your chosen file'
+            ? saved.location ?? 'Documents/NeeruAI' : saved.method === 'download' ? 'Download offered · check your Downloads folder' : 'Saved to your chosen file'
         }
         if (alive.current) setResult({ blob, url, name, duration, location, elapsed: (performance.now() - started) / 1000 })
         // File-backed blob URLs still depend on this OPFS entry. Release it with the result,

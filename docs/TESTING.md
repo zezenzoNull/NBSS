@@ -1,4 +1,4 @@
-# Testing Swar Studio
+# Testing NeeruAI
 
 Task F validation: 2026-12-09, Windows, Node 24.15.0, installed Edge channel,
 Playwright 1.65.2. The inherited viewport is 412×915; this is **not** a physical phone.

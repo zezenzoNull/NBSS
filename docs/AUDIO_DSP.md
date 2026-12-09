@@ -1,4 +1,4 @@
-# Swar Studio audio restoration
+# NeeruAI audio restoration
 
 The public, synchronous DSP contract is exported by `src/features/audio/dsp/index.ts`.
 It accepts native-rate, planar mono/stereo Float32 audio and never touches the DOM.

@@ -6,7 +6,7 @@ installed versions, not the semver ranges in `package.json`.
 
 ## Project code and the GPL release decision
 
-The root [LICENSE](../LICENSE) grants MIT rights to **Swar Studio contributors' own
+The root [LICENSE](../LICENSE) grants MIT rights to **NeeruAI (by Ujjwal) contributors' own
 code**. It does not grant rights to third-party binaries or make the deployed bundle
 MIT-only. Gregory Burlet's adapted repair code retains its separate MIT notice.
 

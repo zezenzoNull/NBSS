@@ -59,7 +59,7 @@ export async function saveBlob(blob: Blob, opts: SaveOptions): Promise<SaveResul
 
 async function saveNative(blob: Blob, opts: SaveOptions): Promise<SaveResult> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem')
-  const path = `SwarStudio/${opts.suggestedName}`
+  const path = `NeeruAI/${opts.suggestedName}`
   const CHUNK = 4 * 1024 * 1024 // base64 bridge: keep chunks modest to bound memory
   let first = true
   for (let off = 0; off < blob.size || first; off += CHUNK) {
