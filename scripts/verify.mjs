@@ -39,6 +39,7 @@ if (built) {
   const core = existsSync(join(root, 'dist', 'ffmpeg', 'ffmpeg-core.wasm'))
   results.push({ name: 'ffmpeg core deployed', ok: core })
 
+  process.env.PORT = '0' // any free port
   const { startServer } = await import('./serve-pages.mjs')
   const server = await startServer()
   const port = server.address().port
