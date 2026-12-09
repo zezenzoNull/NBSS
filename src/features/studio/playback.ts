@@ -1,4 +1,5 @@
 import type { AudioData } from '../audio/dsp/types'
+import { unlockAudio } from '../../lib/audioUnlock'
 
 /** A single Web Audio clock drives transport, scopes, meters and the playhead. */
 export class StudioPlayback {
@@ -65,6 +66,7 @@ export class StudioPlayback {
   async play(start: number, end: number, loop: boolean, loopStart = start) {
     if (!this.audio && !this.preview) return
     const context = this.getContext()
+    unlockAudio(context) // must run inside the tap, before any await (iPhone silent switch / gesture rule)
     if (!this.buffer && this.audio) this.buffer = this.makeBuffer(this.audio)
     if (!this.buffer || end <= start) return
     this.pause()
