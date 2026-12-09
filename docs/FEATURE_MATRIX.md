@@ -62,7 +62,7 @@ limitations and manual-check requirements, not browser test results.
 
 ## NeeruAI Studio update (Task H, 2026-12-10)
 
-Pro Tools adds auto mains removal, profile-free DeHiss, independent click/crackle
+Restoration Pro adds auto mains removal, profile-free DeHiss, independent click/crackle
 strengths, clipped-peak repair, document-to-playhead LUFS/true peak, LUFS normalization,
 statistics, clipping/glitch search, auto trim, markers/regions and WAV extraction,
 short repair and mono/stereo conversion. Render As exposes optional 16-bit TPDF

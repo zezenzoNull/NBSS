@@ -61,7 +61,7 @@ describe('review regression coverage', () => {
   })
 })
 
-describe('Pro Tools on generated WAV fixtures', () => {
+describe('Restoration Pro on generated WAV fixtures', () => {
   it('auto-detects mains and reduces hum without touching a clean fixture', () => {
     const noisy = fixture('hissy-old'), clean = fixture('clean')
     expect(detectMains(noisy)).toBe(50)

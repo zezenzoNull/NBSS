@@ -269,7 +269,7 @@ test('processing cancellation, clipboard, spectral preview and batch output rema
 })
 
 
-test('Pro Tools, typed selection end, paused transport and classic screenshots', async ({ page }) => {
+test('Restoration Pro, typed selection end, paused transport and classic screenshots', async ({ page }) => {
   await page.goto('/?e2e=1#/audio/studio')
   await page.getByLabel('Open audio file', { exact: true }).setInputFiles(fixture)
   await expect(page.getByTestId('studio-waveform')).toBeVisible(); await idle(page)
@@ -295,7 +295,7 @@ test('Pro Tools, typed selection end, paused transport and classic screenshots',
   await expect(page.locator('.transport-hint')).toContainText('Playing')
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.locator('.scope-dock .lcd')).toHaveText('00:00:02.000')
-  const toolbar = page.getByRole('toolbar', { name: 'Pro Tools', exact: true })
+  const toolbar = page.getByRole('toolbar', { name: 'Restoration Pro', exact: true })
   await expect(toolbar).toBeVisible()
   await toolbar.getByRole('button', { name: 'DeHiss', exact: true }).click()
   const hiss = page.getByRole('dialog', { name: 'DeHiss', exact: true })
@@ -329,7 +329,7 @@ test('Pro Tools, typed selection end, paused transport and classic screenshots',
   await page.screenshot({ path: resolve('test-fixtures/generated/studio-about.png') })
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
   await choose(page, 'View', 'Toolbars')
-  await page.getByRole('menuitem', { name: 'Pro Tools', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Restoration Pro', exact: true }).click()
   await expect(toolbar).toHaveCount(0)
 })
 

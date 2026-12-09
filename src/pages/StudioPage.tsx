@@ -568,7 +568,7 @@ export default function StudioPage() {
       ),
     ],
     View: [
-      sub('Toolbars', [{ label: 'Pro Tools', checked: proTools, action: () => setProTools((v) => !v) }]),
+      sub('Toolbars', [{ label: 'Restoration Pro', checked: proTools, action: () => setProTools((v) => !v) }]),
       { label: 'Time Display', checked: timeVisible, action: () => setTimeVisible((v) => !v) },
       { label: 'Play Meters', checked: meters, action: () => setMeters((v) => !v) },
       {
@@ -1001,8 +1001,8 @@ export default function StudioPage() {
           {playing ? 'Playing' : paused.current ? 'Paused' : 'Stopped'} {loop ? '· Loop' : ''}
         </span>
       </div>
-      {proTools && <div className="toolbar pro-tools" role="toolbar" aria-label="Pro Tools">
-        <span className="gripper" /><span className="toolbar-label">Pro Tools</span>
+      {proTools && <div className="toolbar pro-tools" role="toolbar" aria-label="Restoration Pro">
+        <span className="gripper" /><span className="toolbar-label">Restoration Pro</span>
         {toolbar('hum', 'DeHum', () => showEffect('dehum'), !length)}
         {toolbar('hiss', 'DeHiss', () => showEffect('dehiss'), !length)}
         {toolbar('declip', 'DeClipper', () => showEffect('declip'), !length)}

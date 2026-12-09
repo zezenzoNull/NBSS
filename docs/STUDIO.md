@@ -60,9 +60,9 @@ Pinch zoom, overview pan and wheel/Ctrl+wheel remain available. Toolbars wrap.
 | Ctrl+Shift+P | Properties |
 | F1 | Keyboard help |
 
-## Pro Tools
+## Restoration Pro
 
-One extra classic row is on by default, toggleable in View > Toolbars > Pro Tools.
+One extra classic row is on by default, toggleable in View > Toolbars > Restoration Pro.
 Buttons have original 16x16 artwork, plain tooltips and Tools/Process/Insert menu
 counterparts. Processing dialogs have Preset, Preview, Bypass, OK, Cancel and Help.
 Measurements, lists and searches run immediately or open their own windows.
@@ -138,7 +138,7 @@ interaction defect was real. Legacy seam flags now replay sample-exact edits.
 Tests cover exact stereo edits, zeros, short clips, history, RIFF format metadata,
 pause/loop/seek, SRC without limiting, dither, generated-WAV restoration/clean
 preservation, repair, annotations, conversion and LUFS agreement with the existing
-integratedLoudness. Browser tests cover typed End, noiseprint/apply, Pro Tools,
+integratedLoudness. Browser tests cover typed End, noiseprint/apply, Restoration Pro,
 storage, empty files, extraction, cancellation, batch and Android-sized layout.
 Desktop screenshots at 1366x768: test-fixtures/generated/studio.png,
 studio-protools.png, studio-menu.png, studio-about.png. studio-phone.png captures
