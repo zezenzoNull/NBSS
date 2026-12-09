@@ -56,7 +56,9 @@ export default function WaveEditor({
   onLoop,
   onContext,
   onClose,
+  onChannels,
 }: {
+  onChannels?: (channels: number[]) => void
   audio: AudioData
   project: Project
   overview: Float32Array[]
@@ -100,7 +102,9 @@ export default function WaveEditor({
   const length = audio.channels[0].length,
     rate = audio.sampleRate,
     { view, selection } = project
-  const height = audio.channels.length === 1 ? 260 : 330,
+  const multi = audio.channels.length > 2
+  const enabled = project.enabledChannels ?? audio.channels.map((_, c) => c)
+  const height = audio.channels.length === 1 ? 260 : multi ? Math.max(330, 28 + audio.channels.length * 40) : 330,
     ruler = 48,
     plotWidth = Math.max(1, width - ruler)
   useEffect(() => {
@@ -167,7 +171,7 @@ export default function WaveEditor({
     for (let ch = 0; ch < audio.channels.length; ch++) {
       const y0 = top + ch * lane,
         centre = y0 + lane / 2,
-        amp = lane / 2 - 25
+        amp = multi ? Math.max(5, lane / 2 - 7) : lane / 2 - 25
       ctx.fillStyle = '#ece9d8'
       ctx.fillRect(0, y0, ruler, lane)
       ctx.strokeStyle = '#bcbcb5'
@@ -176,12 +180,12 @@ export default function WaveEditor({
       ctx.lineTo(width, centre + 0.5)
       ctx.stroke()
       ctx.fillStyle = '#333'
-      ctx.fillText(audio.channels.length === 1 ? 'Mono' : ch === 0 ? 'Left' : 'Right', 4, y0 + 12)
+      if (!multi) ctx.fillText(audio.channels.length === 1 ? 'Mono' : ch === 0 ? 'Left' : 'Right', 4, y0 + 12)
       const map = (v: number) =>
         view.scale === 'linear'
           ? v
           : Math.sign(v) * Math.max(0, 1 + (20 * Math.log10(Math.max(1e-6, Math.abs(v)))) / 60)
-      for (const value of [1, 0.5, 0, -0.5, -1]) {
+      for (const value of multi ? [] : [1, 0.5, 0, -0.5, -1]) {
         const y = centre - map(value) * amp
         ctx.fillText(
           view.scale === 'db'
@@ -198,6 +202,7 @@ export default function WaveEditor({
         ctx.lineTo(47, y)
         ctx.stroke()
       }
+      ctx.globalAlpha = multi && !enabled.includes(ch) ? 0.25 : 1
       const p = peaks[ch] ?? overview[ch]
       for (let x = 0; x < plotWidth; x++) {
         const i = Math.min(p.length / 2 - 1, Math.floor(((x / plotWidth) * p.length) / 2)) * 2
@@ -208,6 +213,7 @@ export default function WaveEditor({
         ctx.lineTo(ruler + x + 0.5, centre - map(p[i]) * amp + 0.5)
         ctx.stroke()
       }
+      ctx.globalAlpha = 1
       ctx.strokeStyle = '#8b8b82'
       ctx.beginPath()
       ctx.moveTo(0, y0 + lane - 0.5)
@@ -250,12 +256,12 @@ export default function WaveEditor({
         ctx.fillStyle = '#213b1b'; ctx.fillText(a.name, x + 3, 38)
       }
     }
-  }, [width, height, audio, view, selection, peaks, overview, plotWidth, project.annotations])
+  }, [width, height, audio, view, selection, peaks, overview, plotWidth, project.annotations, project.enabledChannels])
   useEffect(() => {
     const ctx = setupCanvas(mini.current!, width, 39)
     ctx.fillStyle = '#f5f4e9'
     ctx.fillRect(0, 0, width, 39)
-    const p = overview[0]
+    const p = multi ? Float32Array.from(overview[0], (_, i) => overview.reduce((sum, ch) => sum + ch[i] / overview.length, 0)) : overview[0]
     ctx.strokeStyle = '#606a8f'
     for (let x = 0; x < width; x++) {
       const i = Math.floor(((x / width) * p.length) / 2) * 2
@@ -425,7 +431,7 @@ export default function WaveEditor({
     <div className="data-window" ref={host}>
       <div className="classic-title child-title">
         <span>
-          ▤ {project.name} — {audio.channels.length === 1 ? 'Mono' : 'Stereo'}
+          ▤ {project.name} — {audio.channels.length === 1 ? 'Mono' : multi ? audio.channels.length + ' ch' : 'Stereo'}
         </span>
         <button type="button" className="child-max" aria-label="Close file" title="Close" onClick={onClose}>×</button>
       </div>
@@ -442,12 +448,13 @@ export default function WaveEditor({
         }}
       />
       <div
-        className="wave-container"
+        className={multi ? "wave-container multichannel-wave" : "wave-container"}
         onContextMenu={(e) => {
           e.preventDefault()
           onContext(e.clientX, e.clientY)
         }}
         onWheel={(e) => {
+          if (multi && !e.ctrlKey && !e.metaKey && !e.shiftKey) return
           e.preventDefault()
           if (e.ctrlKey || e.metaKey)
             onView(
@@ -474,6 +481,13 @@ export default function WaveEditor({
           }
         }}
       >
+        {multi && <div className="channel-labels" style={{ height }}>
+          {audio.channels.map((_, c) => <button type="button" key={c} data-testid="studio-channel-lane"
+            style={{ top: 28 + c * (height - 28) / audio.channels.length, height: (height - 28) / audio.channels.length }}
+            aria-label={`Ch ${c + 1}`} aria-pressed={enabled.includes(c)}
+            title="Click to enable/disable; Ctrl+click selects only this channel"
+            onClick={e => onChannels?.(e.ctrlKey || e.metaKey ? [c] : enabled.includes(c) ? enabled.filter(i => i !== c) : [...enabled, c].sort((a,b) => a-b))}>Ch {c + 1}</button>)}
+        </div>}
         <canvas
           id="studio-wave-canvas"
           ref={wave}

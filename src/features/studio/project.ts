@@ -23,7 +23,7 @@ export interface EqBand {
   db: number
   q: number
 }
-export type EffectOp = SampleRange &
+export type EffectOp = SampleRange & { enabledChannels?: number[] } &
   (
     | { type: 'fade'; direction: 'in' | 'out'; shape: 'linear' | 'log' | 's' }
     | { type: 'gain'; db: number }
@@ -58,11 +58,13 @@ export type EffectOp = SampleRange &
     | { type: 'autoTrim'; threshold: number; keepMs: number; trimStart?: number }
     | { type: 'repair'; mode: 'other' | 'interpolate' | 'replace'; channel: number }
     | { type: 'dc' }
+    | { type: 'silence' }
     | { type: 'spectralAttenuate'; lowHz: number; highHz: number; db: number; fftSize: number }
     | { type: 'spectralRepair'; lowHz: number; highHz: number; fftSize: number }
     | {
         type: 'channelOp'
-        action: 'swap' | 'monoMix' | 'balance' | 'gainL' | 'gainR' | 'invert' | 'keepL' | 'keepR' | 'stereo'
+        action: 'swap' | 'monoMix' | 'balance' | 'gainL' | 'gainR' | 'invert' | 'keepL' | 'keepR' | 'stereo' | 'extract' | 'mixStereo' | 'mixMono'
+        indices?: number[]
         value: number
       }
     | { type: 'timeStretch'; factor: number }
@@ -84,6 +86,7 @@ export interface Project {
   source: SourceRef
   ops: EditOp[]
   cursor: number
+  enabledChannels?: number[]
   annotations?: Annotation[]
   selectionHistory?: { before: SampleRange; after: SampleRange; annotationsBefore?: Annotation[]; annotationsAfter?: Annotation[] }[]
   selection: SampleRange
@@ -148,6 +151,7 @@ export function opName(op: EditOp): string {
     autoTrim: 'Auto Trim / Crop',
     repair: 'Repair',
     dc: 'DC Offset Removal',
+    silence: 'Silence',
     spectralAttenuate: 'Spectral Attenuation',
     spectralRepair: 'Spectral Repair',
     channelOp: 'Channel Converter',
@@ -178,7 +182,7 @@ export function parseProject(json: string): Project {
     p.source.frames < 1 ||
     p.source.sampleRate < 8000 ||
     p.source.sampleRate > 384000 ||
-    ![1, 2].includes(p.source.channels) ||
+    (!Number.isInteger(p.source.channels) || p.source.channels < 1 || p.source.channels > 32) ||
     !p.selection ||
     !p.view ||
     !Number.isInteger(p.selection.start) ||
@@ -222,6 +226,7 @@ export function parseProject(json: string): Project {
     'autoTrim',
     'repair',
     'dc',
+    'silence',
     'spectralAttenuate',
     'spectralRepair',
     'channelOp',

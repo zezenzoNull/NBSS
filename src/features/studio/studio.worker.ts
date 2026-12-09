@@ -1,3 +1,4 @@
+import { mixChannels, mergeChannels } from '../audio/dsp/channels'
 import { audibleRange, statistics, loudnessTrace, nextProblem } from '../audio/dsp/studioTools'
 import type { AudioData } from '../audio/dsp/types'
 import { createProject, audioSlice, type EffectOp } from './project'
@@ -24,6 +25,7 @@ function rendered(audio: AudioData): RenderResult {
   tiles.clear()
   return {
     audio,
+    monitor: audio.channels.length > 2 ? mixChannels(audio, 2) : undefined,
     peak: Math.max(...pyramids.flatMap((p) => peakRange(p, 0, audio.channels[0].length).map(Math.abs))),
     overview: pyramids.map((p) => visiblePeaks(p, 0, audio.channels[0].length, 800)),
     spectrum: averageSpectrum(audio),
@@ -40,20 +42,21 @@ scope.onmessage = async ({ data: m }) => {
       let a = m.data.audio
       for (let i = 0; i < m.data.ops.length; i++) {
         const op = m.data.ops[i]
-        if (['cut', 'paste', 'delete', 'crop', 'insertSilence', 'repair'].includes(op.type)) continue
+        if (['cut', 'paste', 'delete', 'crop', 'insertSilence', 'repair'].includes(op.type) || (m.data.audio.channels.length > 2 && op.type === 'channelOp')) continue
         a = applyOp(
           a,
-          { ...op, start: 0, end: a.channels[0].length } as EffectOp,
+          { ...op, enabledChannels: undefined, start: 0, end: a.channels[0].length } as EffectOp,
           clips,
           (p, stage) => progress((i + p) / m.data.ops.length, stage)
         )
         progress((i + 1) / m.data.ops.length, `Effect ${i + 1} of ${m.data.ops.length}`)
       }
       result = a
-    } else if (m.type === 'init') {
+    } else if (m.type === 'init' || m.type === 'merge') {
+      const data = m.type === 'merge' ? { audio: mergeChannels(m.data.files), name: m.data.name, format: undefined } : m.data
       progress(0, 'Storing original recording locally')
-      const ref = { ...await storeAudio(m.data.audio, m.data.name), ...m.data.format }
-      source = m.data.audio
+      const ref = { ...await storeAudio(data.audio, data.name), ...data.format }
+      source = data.audio
       sourceId = sourceKey(ref)
       cache.clear()
       clips.clear()
@@ -84,10 +87,8 @@ scope.onmessage = async ({ data: m }) => {
         const processed = applyOp(current, op, clips, progress)
         const end = 'end' in op ? op.end : op.start
         const delta = processed.channels[0].length - current.channels[0].length
-        result = {
-          wet: audioSlice(processed, op.start, end + delta),
-          dry: audioSlice(current, op.start, end),
-        }
+        const wet = audioSlice(processed, op.start, end + delta), dry = audioSlice(current, op.start, end)
+        result = { wet, dry, wetMonitor: wet.channels.length > 2 ? mixChannels(wet, 2) : undefined, dryMonitor: dry.channels.length > 2 ? mixChannels(dry, 2) : undefined }
       } else if (m.type === 'profile')
         result = captureProfile(audioSlice(current, m.data.start, m.data.end))
       else if (m.type === 'peaks')

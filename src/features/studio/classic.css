@@ -975,3 +975,20 @@
  .xp-hscroll .thumb { min-width: 40px; }
  .xp-hscroll .track { overflow: hidden; }
 }
+
+/* Multichannel branches preserve the mono/stereo frame and canvas dimensions. */
+.classic .multichannel-wave { max-height: 330px; overflow-y: auto; position: relative; }
+.multichannel-wave .channel-labels { position: absolute; left: 0; top: 0; width: 48px; z-index: 2; pointer-events: none; }
+.multichannel-wave .channel-labels button { position: absolute; left: 0; width: 48px; min-height: 40px; padding: 0 2px; pointer-events: auto; background: #ece9d8; color: #111; border: 1px solid #b7b7ae; font: 10px Tahoma, sans-serif; }
+.multichannel-wave .channel-labels button[aria-pressed="false"] { color: #858575; background: #e1dfd2; }
+.multichannel-wave .channel-labels button:focus-visible { outline: 2px solid #285ca1; outline-offset: -3px; }
+.channel-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: 4px; max-height: 200px; overflow: auto; }
+.channel-picker label { display: flex; align-items: center; min-height: 40px; gap: 4px; }
+
+@media (max-width: 650px) {
+  .multichannel-workspace { grid-template-columns: minmax(0, 1fr); }
+  .multichannel-workspace .editor-column { grid-column: 1; grid-row: 1; }
+  .multichannel-workspace .meter-dock { grid-column: 1; grid-row: 2; max-width: 100%; overflow-x: auto; }
+  .multichannel-workspace .scope-dock { grid-column: 1; grid-row: 3; }
+  .multichannel-workspace .history-dock { grid-column: 1; grid-row: 4; }
+}

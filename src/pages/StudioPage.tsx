@@ -1,3 +1,4 @@
+import { pcmBytes, PCM_WARNING_BYTES } from '../features/audio/dsp/channels'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { AudioData } from '../features/audio/dsp/types'
@@ -26,6 +27,7 @@ import Regions from '../features/studio/Regions'
 import { moveAnnotations } from '../features/studio/annotations'
 import Measurements from '../features/studio/Measurements'
 import ExportDialog from '../features/studio/ExportDialog'
+import ChannelConverter from '../features/studio/ChannelConverter'
 import BatchDialog from '../features/studio/BatchDialog'
 import WaveEditor, {
   zoomView,
@@ -66,6 +68,8 @@ export default function StudioPage() {
     location = useLocation()
   const client = useRef(new StudioClient()).current,
     playback = useRef(new StudioPlayback()).current
+  const channelInput = useRef<HTMLInputElement>(null)
+  const [converter, setConverter] = useState(false)
   const input = useRef<HTMLInputElement>(null),
     projectInput = useRef<HTMLInputElement>(null)
   const [project, setProject] = useState<Project>(),
@@ -158,6 +162,7 @@ export default function StudioPage() {
     const n = result.audio.channels[0].length
     const next = {
       ...p,
+      enabledChannels: render && render.audio.channels.length !== result.audio.channels.length ? undefined : p.enabledChannels,
       selection: { start: Math.min(n, p.selection.start), end: Math.min(n, p.selection.end) },
       view: {
         ...p.view,
@@ -166,7 +171,7 @@ export default function StudioPage() {
       },
     }
     playOrigin.current = next.selection.start / result.audio.sampleRate
-    playback.setAudio(result.audio)
+    playback.setAudio(result.audio, result.monitor)
     playback.seek(next.selection.start / result.audio.sampleRate)
     paused.current = false
     setProject(next)
@@ -181,7 +186,26 @@ export default function StudioPage() {
       hydrated.current = true
     }
   }
+  async function mergeFiles(files: File[], append = false) {
+    if (!files.length) return
+    if (files.length + (append ? render?.audio.channels.length ?? 0 : 0) > 32) { setError('Please choose up to 32 mono files in total.'); return }
+    await run(async signal => {
+      const decoded: AudioData[] = append && render ? render.audio.channels.map(ch => ({ sampleRate: rate, channels: [ch] })) : []
+      const warnings: string[] = []
+      for (const file of files) {
+        const result = await decodeAudio(file, { signal, onProgress: p => progress(p, 'Decoding ' + file.name),
+          approveLargeAudio: async bytes => window.confirm('This recording needs ' + formatBytes(bytes) + ' of PCM memory plus editing space. Continue?') })
+        decoded.push(result.audio); warnings.push(...result.warnings)
+      }
+      const estimated = pcmBytes(Math.max(...decoded.map(a => a.channels[0].length)), decoded.length)
+      if (estimated > PCM_WARNING_BYTES && !window.confirm('The merged recording needs ' + formatBytes(estimated) + ' of PCM memory plus editing space. Continue?')) throw new DOMException('Cancelled', 'AbortError')
+      const result = await client.request('merge', { files: decoded, name: append && project ? project.name.replace(/\.[^.]+$/, '') + '-channels.wav' : 'Merged channels.wav' }, progress)
+      await persist(accept(result.project, result.result))
+      setHint(warnings.join(' ') || 'Mono files merged in file order. Shorter channels padded with silence. A new project was created.')
+    }, 'Merging audio channels')
+  }
   async function openFiles(files: File[]) {
+    if (files.length > 1) { await mergeFiles(files); return }
     const file = files[0]
     if (!file) return
     if (file.name.endsWith('.swarproj')) {
@@ -196,6 +220,9 @@ export default function StudioPage() {
     await run(async (signal) => {
       const decoded = await decodeAudio(file, {
         signal,
+        maxChannels: 32,
+        approveLargeAudio: async bytes => window.confirm('This recording needs ' + formatBytes(bytes) + ' of PCM memory. Edits, decoding and history need more. Continue opening?'),
+        onWarning: message => setHint(message),
         onProgress: (p) => progress(p, 'Decoding recording'),
       })
       progress(0, 'Building project and waveform')
@@ -221,8 +248,13 @@ export default function StudioPage() {
       setHint('Project opened from local storage.')
     }, 'Opening project')
   }
+  function channelOp(op: EditOp): EditOp {
+    if ((render?.audio.channels.length ?? 0) <= 2 || ['cut', 'delete', 'paste', 'crop', 'insertSilence', 'channelOp', 'timeStretch', 'autoTrim'].includes(op.type)) return op
+    return { ...op, enabledChannels: project?.enabledChannels ?? render!.audio.channels.map((_, c) => c) } as EditOp
+  }
   async function commit(op: EditOp) {
     if (!project) return
+    op = channelOp(op)
     await run(async () => {
       playback.endPreview()
       if (op.type === 'autoTrim') {
@@ -294,7 +326,7 @@ export default function StudioPage() {
     const position = playback.position * rate
     const resuming = paused.current && !all
     if (!resuming) playMode.current = all ? 'all' : selection && selected ? 'selection' : 'cursor'
-    playback.setAudio(render!.audio)
+    playback.setAudio(render!.audio, render!.monitor)
     const from = resuming ? playback.range.start * rate : all ? 0 : project.selection.start
     const end = resuming ? playback.range.end * rate : selection && selected ? project.selection.end : length
     const start = !all && paused.current && position >= from && position < end ? position : from
@@ -323,6 +355,7 @@ export default function StudioPage() {
   }
   function showEffect(kind: EffectKind, initialPreset = 0) {
     if (project && (length || kind === 'insertSilence')) {
+      if (kind === 'channelOp' && (render?.audio.channels.length ?? 0) > 2) { setConverter(true); return }
       playback.endPreview()
       playback.seek(project.selection.start / rate)
       setEffectPreset(initialPreset)
@@ -335,6 +368,7 @@ export default function StudioPage() {
     setMeasurement(undefined)
     setRegionsVisible(false)
     setRender(undefined)
+    setConverter(false)
     setEffect(undefined)
     hydrated.current = false
     client.cancel()
@@ -540,6 +574,7 @@ export default function StudioPage() {
         'Del',
         !selected
       ),
+      ...((render?.audio.channels.length ?? 0) > 2 ? [item('Delete to silence', () => void commit({ type: 'silence', ...range }), undefined, !selected)] : []),
       item(
         'Trim / Crop',
         () => {
@@ -590,7 +625,7 @@ export default function StudioPage() {
       },
       { label: 'Auto-scroll playback', checked: follow, action: () => setFollow((v) => !v) },
     ],
-    Insert: [fx('Silence…', 'insertSilence'), item('Marker', () => addAnnotation(false), 'M', !project), item('Region from selection', () => addAnnotation(true), undefined, !selected)],
+    Insert: [item('Audio Channel…', () => channelInput.current?.click(), undefined, !project), fx('Silence…', 'insertSilence'), item('Marker', () => addAnnotation(false), 'M', !project), item('Region from selection', () => addAnnotation(true), undefined, !selected)],
     Special: [
       item(
         'Repair this click',
@@ -781,6 +816,7 @@ export default function StudioPage() {
       <input
         ref={input}
         aria-label="Open audio file"
+        multiple
         type="file"
         accept="audio/*,.wav,.flac,.mp3,.m4a,.aac,.ogg,.opus"
         hidden
@@ -789,6 +825,7 @@ export default function StudioPage() {
           e.target.value = ''
         }}
       />
+      <input ref={channelInput} type="file" multiple hidden accept="audio/*,.wav,.flac" aria-label="Insert audio channels" onChange={e => { void mergeFiles([...(e.target.files ?? [])], true); e.target.value = '' }} />
       <input
         ref={projectInput}
         aria-label="Open project file"
@@ -1026,7 +1063,7 @@ export default function StudioPage() {
           </button>
         </div>
       )}
-      <div className={`mdi-workspace ${arrangement}`}>
+      <div className={`mdi-workspace ${arrangement} ${(render?.audio.channels.length ?? 0) > 2 ? "multichannel-workspace" : ""}`}>
         {project && render ? (
           <>
             <div className="editor-column">
@@ -1042,6 +1079,7 @@ export default function StudioPage() {
                 spectralSettings={spectralSettings}
                 spectral={spectral}
                 onSpectral={setSpectral}
+                onChannels={enabledChannels => setProject(p => p ? { ...p, enabledChannels, updatedAt: Date.now() } : p)}
                 onView={changeView}
                 onSelection={selectRange}
                 onPlay={() => play(true)}
@@ -1178,7 +1216,7 @@ export default function StudioPage() {
           </span>
           <span>{rate.toLocaleString()} Hz</span>
           <span>{project?.source.bitDepth ? `${project.source.bitDepth} bit${project.source.float ? ' float' : ''}` : 'Depth unknown'}</span>
-          <span>{render?.audio.channels.length === 2 ? 'Stereo' : 'Mono'}</span>
+          <span>{(render?.audio.channels.length ?? 0) > 2 ? render!.audio.channels.length + ' ch' : render?.audio.channels.length === 2 ? 'Stereo' : 'Mono'}</span>
           <span data-testid="studio-duration">{timeLabel(length / rate)}</span>
           <span>{storage || 'Local storage'}</span>
         </footer>
@@ -1224,13 +1262,14 @@ export default function StudioPage() {
           onPreview={(op, bypass) => {
             void run(async () => {
               await ensureWorker()
-              const p = await client.request('preview', { op }, progress)
-              await playback.startPreview(p.wet, p.dry, bypass)
+              const p = await client.request('preview', { op: channelOp(op) }, progress)
+              await playback.startPreview(p.wet, p.dry, bypass, p.wetMonitor, p.dryMonitor)
               setPlaying(true)
             }, 'Preparing effect preview')
           }}
         />
       )}
+      {converter && render && project && <ChannelConverter audio={render.audio} name={project.name} onClose={() => setConverter(false)} onCommit={op => { setConverter(false); void commit(op) }} />}
       {utility === 'export' && project && render && (
         <ExportDialog
           audio={render.audio}

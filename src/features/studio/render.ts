@@ -53,6 +53,24 @@ export function applyOp(
     if (clip.sampleRate !== a.sampleRate) clip = resample(clip, a.sampleRate)
     return splice(a, start, end, clip)
   }
+  // Length/layout changes are structural. Other operations store their channel mask.
+  if (a.channels.length > 2 && op.enabledChannels !== undefined &&
+      !['channelOp', 'timeStretch', 'autoTrim'].includes(op.type)) {
+    const indices = op.enabledChannels
+    if (!indices.length) throw new Error('Enable at least one channel to process.')
+    if (new Set(indices).size !== indices.length || indices.some(c => !Number.isInteger(c) || !a.channels[c]))
+      throw new Error('The selected channels are unavailable in this recording.')
+    if (op.type === 'repair') {
+      if (!indices.includes(op.channel)) return a
+      return repairShort(a, start, end, op.mode, op.channel)
+    }
+    const subset = { sampleRate: a.sampleRate, channels: indices.map(c => a.channels[c]) }
+    const processed = applyOp(subset, { ...op, enabledChannels: undefined }, clips, progress)
+    if (processed.channels[0].length !== length) throw new Error('This process changes length; enable all channels first.')
+    return { ...a, channels: a.channels.map((ch, c) => {
+      const i = indices.indexOf(c); return i < 0 ? ch : processed.channels[i]
+    }) }
+  }
   if (op.type === 'repair') return repairShort(a, start, end, op.mode, op.channel)
   // Spectral processing needs real context outside the time rectangle.
   if (op.type === 'spectralAttenuate') return spectralAttenuate(a, op, op.db)

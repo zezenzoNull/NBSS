@@ -3,6 +3,7 @@ import type { AudioData } from '../audio/dsp/types'
 import type { EditOp, Project, SourceRef } from './project'
 import type { SpectrogramOptions, SpectrogramTile } from './visuals'
 export interface RenderResult {
+  monitor?: AudioData
   peak: number
   audio: AudioData
   overview: Float32Array[]
@@ -10,6 +11,7 @@ export interface RenderResult {
 }
 export interface Requests {
   init: { audio: AudioData; name: string; format?: { bitDepth: number; float: boolean } }
+  merge: { files: AudioData[]; name: string }
   retainClip: { clip: SourceRef }
   trimBounds: { threshold: number; keepMs: number }
   statistics: { start: number; end: number }
@@ -27,13 +29,14 @@ export interface Requests {
 export interface Results {
   init: { project: Project; result: RenderResult }
   render: RenderResult
+  merge: { project: Project; result: RenderResult }
   retainClip: SourceRef
   trimBounds: { start: number; end: number }
   statistics: ReturnType<typeof statistics>
   loudness: LoudnessPoint[]
   find: { start: number; end: number } | undefined
   copy: SourceRef
-  preview: { wet: AudioData; dry: AudioData }
+  preview: { wet: AudioData; dry: AudioData; wetMonitor?: AudioData; dryMonitor?: AudioData }
   profile: number[]
   peaks: Float32Array[]
   spectrum: Float32Array

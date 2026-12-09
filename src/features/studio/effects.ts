@@ -1,3 +1,4 @@
+import { mixChannels, extractChannels } from '../audio/dsp/channels'
 import { biquad, coefficients, filterInPlace, type Biquad } from '../audio/dsp/biquad'
 import { analyze, buildSettings, integratedLoudness, restore } from '../audio/dsp'
 import { removeDC } from '../audio/dsp/dc'
@@ -67,6 +68,9 @@ export function processEffect(
     for (const c of a.channels) for (let i = 0; i < c.length; i++) c[i] *= g
   }
   switch (op.type) {
+    case 'silence':
+      for (const ch of a.channels) ch.fill(0)
+      break
     case 'gain':
       gain(op.db)
       break
@@ -178,6 +182,9 @@ export function processEffect(
       a = spectralRepair(a, { ...op, start: 0, end: a.channels[0].length })
       break
     case 'channelOp': {
+      if (op.action === 'extract') return extractChannels(input, op.indices ?? [])
+      if (op.action === 'mixStereo') return mixChannels(input, 2)
+      if (op.action === 'mixMono' || (a.channels.length > 2 && op.action === 'monoMix')) return mixChannels(input, 1)
       const left = a.channels[0],
         right = a.channels[1] ?? left
       if (op.action === 'stereo' && a.channels.length === 1) a.channels = [left, left.slice()]
@@ -203,6 +210,9 @@ export function processEffect(
       break
     }
     case 'autoRestore': {
+      if (a.channels.length > 2) {
+        return { ...a, channels: a.channels.map(ch => processEffect({ sampleRate: a.sampleRate, channels: [ch] }, op, progress).channels[0]) }
+      }
       const settings = buildSettings(op.preset, analyze(a), op.intensity)
       if (op.vinyl && op.intensity > 0) {
         settings.declick.enabled = true

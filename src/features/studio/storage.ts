@@ -30,7 +30,9 @@ export async function storeAudio(audio: AudioData, fileName: string, clipboard =
     const digest = await crypto.subtle.digest('SHA-256', new Float32Array(c).buffer)
     return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('')
   }))
-  const key = clipboard ? 'swar-studio-clipboard' : 'swar-studio-' + audio.sampleRate + '-' + hashes.join('-')
+  // A single digest avoids filesystem component limits for up to 32 channel hashes.
+  const layoutHash = audio.channels.length > 2 ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(hashes.join('-')))), n => n.toString(16).padStart(2, '0')).join('') : hashes.join('-')
+  const key = clipboard ? 'swar-studio-clipboard' : 'swar-studio-' + audio.sampleRate + '-' + layoutHash
   const ref: SourceRef = {
     sampleRate: audio.sampleRate,
     channels: audio.channels.length,

@@ -1,6 +1,26 @@
 import { clamp, validateAudio } from '../dsp/types'
 import type { AudioData, ProcessingControl } from '../dsp/types'
 export type WavDepth = 16 | 24 | 32
+/** Read only RIFF chunk headers, even when a large BWF/JUNK chunk precedes PCM. */
+export async function wavMetadata(file: Blob): Promise<{ channels: number; sampleRate: number; frames: number; format?: { bitDepth: number; float: boolean } } | undefined> {
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+  const tag = (b: Uint8Array, off = 0) => String.fromCharCode(...b.subarray(off, off + 4))
+  if (tag(header) !== 'RIFF' || tag(header, 8) !== 'WAVE') return
+  let channels = 0, sampleRate = 0, align = 0, format: { bitDepth: number; float: boolean } | undefined
+  for (let off = 12; off + 8 <= file.size;) {
+    const chunk = new Uint8Array(await file.slice(off, off + 8).arrayBuffer()), size = new DataView(chunk.buffer).getUint32(4, true)
+    if (tag(chunk) === 'fmt ' && size >= 16) {
+      const fmt = new DataView(await file.slice(off + 8, off + 8 + Math.min(40, size)).arrayBuffer())
+      if (fmt.byteLength < 16) return
+      channels = fmt.getUint16(2, true); sampleRate = fmt.getUint32(4, true); align = fmt.getUint16(12, true)
+      let encoding = fmt.getUint16(0, true)
+      if (encoding === 0xfffe && fmt.byteLength >= 40) encoding = fmt.getUint16(24, true)
+      if (encoding === 1 || encoding === 3) format = { bitDepth: fmt.getUint16(14, true), float: encoding === 3 }
+    }
+    if (tag(chunk) === 'data' && channels && align) return { channels, sampleRate, frames: size / align, format }
+    off += 8 + size + (size & 1)
+  }
+}
 /** PCM 16/24 or IEEE f32. TPDF dither is applied only to 16-bit quantisation. */
 export function encodeWav(a: AudioData, depth: WavDepth = 24, random = Math.random, control?: ProcessingControl): Uint8Array<ArrayBuffer> {
   validateAudio(a)
@@ -32,7 +52,8 @@ export function parseWav(bytes: ArrayBuffer | Uint8Array): AudioData {
     if (id === 'data') { data = start; size = length }
     off = start + length + (length & 1)
   }
-  if (data < 0 || ![1, 3].includes(format) || ![8, 16, 24, 32].includes(depth) || (format === 3 && depth !== 32) || channels < 1 || channels > 2 || align !== channels * depth / 8 || size % align !== 0) throw new Error('This WAV encoding is not supported. Please use mono/stereo PCM or 32-bit float WAV.')
+  if (channels > 32) throw new Error('Files with more than 32 channels cannot be opened.')
+  if (data < 0 || ![1, 3].includes(format) || ![8, 16, 24, 32].includes(depth) || (format === 3 && depth !== 32) || channels < 1 || channels > 32 || align !== channels * depth / 8 || size % align !== 0) throw new Error('This WAV encoding is not supported. Please use 1–32 channel PCM or 32-bit float WAV.')
   const frames = size / align, output = Array.from({ length: channels }, () => new Float32Array(frames)), step = depth / 8
   for (let i = 0, off = data; i < frames; i++) for (let c = 0; c < channels; c++, off += step) {
     let value: number

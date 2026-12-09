@@ -20,6 +20,9 @@ export class StudioPlayback {
   analyser?: AnalyserNode
   channels: AnalyserNode[] = []
   private audio?: AudioData
+  private previewAudio?: { wet: AudioData; dry: AudioData }
+  private monitor?: AudioData
+  private meterAudio?: AudioData
   private getContext(): AudioContext {
     if (!this.context) {
       this.context = new AudioContext()
@@ -43,13 +46,26 @@ export class StudioPlayback {
     a.channels.forEach((c, i) => b.copyToChannel(new Float32Array(c), i))
     return b
   }
-  setAudio(a: AudioData) {
+  setAudio(a: AudioData, monitor?: AudioData) {
     const pos = this.position
     this.stop()
     this.audio = a
+    this.monitor = monitor
     this.buffer = undefined
     this.preview = undefined
+    this.previewAudio = undefined
+    this.meterAudio = undefined
     this.base = Math.min(pos, a.channels[0].length / a.sampleRate)
+  }
+  /** Multichannel meters read original PCM on the same clock, before downmix. */
+  meterValues(channel: number, values: Float32Array<ArrayBuffer>) {
+    values.fill(0)
+    if (this.channelCount <= 2) { this.channels[channel]?.getFloatTimeDomainData(values); return }
+    if (!this.playing) return
+    const a = this.meterAudio ?? this.audio
+    if (!a?.channels[channel]) return
+    const start = Math.floor(this.position * a.sampleRate)
+    values.set(a.channels[channel].subarray(start, start + values.length))
   }
   get isPlaying() {
     return this.playing
@@ -72,7 +88,10 @@ export class StudioPlayback {
     if (!this.audio && !this.preview) return
     const context = this.getContext()
     unlockAudio(context) // must run inside the tap, before any await (iPhone silent switch / gesture rule)
-    if (!this.buffer && this.audio) this.buffer = this.makeBuffer(this.audio)
+    if (!this.buffer && this.audio) {
+      if (this.audio.channels.length > 2 && !this.monitor) throw new Error('Monitoring mix is unavailable. Reopen this document.')
+      this.buffer = this.makeBuffer(this.monitor ?? this.audio)
+    }
     if (!this.buffer || end <= start) return
     this.pause()
     const generation = ++this.generation
@@ -139,9 +158,11 @@ export class StudioPlayback {
     const position = this.position
     void this.play(position >= start && position < end ? position : start, end, enabled, start)
   }
-  async startPreview(wet: AudioData, dry: AudioData, bypass: boolean) {
+  async startPreview(wet: AudioData, dry: AudioData, bypass: boolean, wetMonitor?: AudioData, dryMonitor?: AudioData) {
     this.pause()
-    this.preview = { wet: this.makeBuffer(wet), dry: this.makeBuffer(dry) }
+    this.preview = { wet: this.makeBuffer(wetMonitor ?? wet), dry: this.makeBuffer(dryMonitor ?? dry) }
+    this.previewAudio = { wet, dry }
+    this.meterAudio = bypass ? dry : wet
     this.buffer = bypass ? this.preview.dry : this.preview.wet
     await this.play(0, this.buffer.duration, false)
   }
@@ -150,6 +171,7 @@ export class StudioPlayback {
     const pos = this.position,
       active = this.playing
     this.pause()
+    this.meterAudio = value ? this.previewAudio?.dry : this.previewAudio?.wet
     this.buffer = value ? this.preview.dry : this.preview.wet
     this.base = Math.min(pos, this.buffer.duration)
     if (active) void this.play(this.base, this.buffer.duration, false)
@@ -157,6 +179,8 @@ export class StudioPlayback {
   endPreview() {
     this.pause()
     this.preview = undefined
+    this.previewAudio = undefined
+    this.meterAudio = undefined
     this.buffer = undefined
     this.base = 0
     this.paused = false
