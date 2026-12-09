@@ -12,14 +12,25 @@ import { ExportPanel } from '../features/audio/ui/ExportPanel'
 import repairLicense from '../features/audio/LICENSE-audio-restore.txt?raw'
 
 type Module = Exclude<keyof RestorationSettings, 'preset' | 'intensity'>
-const modules: { key: Module; title: string }[] = [
-  { key: 'dc', title: 'Electrical offset removal' }, { key: 'hum', title: 'Mains hum notches' },
-  { key: 'declick', title: 'Isolated click repair' }, { key: 'declip', title: 'Clipped peak repair' },
-  { key: 'denoise', title: 'Conservative hiss reduction' }, { key: 'eq', title: 'Gentle tone shaping' },
-  { key: 'dynamics', title: 'Gentle dynamics control' }, { key: 'loudness', title: 'Loudness normalisation' },
-  { key: 'stereo', title: 'Mono / channel balance preservation' }, { key: 'trimSilence', title: 'Trim surrounding silence' },
-  { key: 'bandwidthExtension', title: 'Synthetic bandwidth extension (optional)' },
+// Plain-language help shown under every option (written for non-technical users).
+const modules: { key: Module; title: string; help: string }[] = [
+  { key: 'dc', title: 'Electrical offset removal', help: 'Fixes an invisible electrical shift in old transfers that can cause a thump at the start or end. You will not hear a difference; it just makes the file healthier.' },
+  { key: 'hum', title: 'Mains hum notches', help: 'Removes the low, steady "hmmm" buzz from electrical wiring (50 Hz in India). Only the hum is taken out; the music around it is left alone.' },
+  { key: 'declick', title: 'Isolated click repair', help: 'Finds the small ticks, clicks and crackle from old records and smoothly fills them in, like retouching dust spots on a photo.' },
+  { key: 'declip', title: 'Clipped peak repair', help: 'Where the loudest notes were recorded too loud and got "flattened" (harsh, crunchy sound), this rebuilds the missing tops of the sound waves.' },
+  { key: 'denoise', title: 'Conservative hiss reduction', help: 'Lowers the steady "shhhh" tape/record hiss behind the music. It is kept gentle on purpose: too much makes voices sound watery or robotic.' },
+  { key: 'eq', title: 'Gentle tone shaping', help: 'Removes deep rumble and hiss above the music, and adds a touch of warmth and voice clarity. Very small changes, so the old character stays.' },
+  { key: 'dynamics', title: 'Gentle dynamics control', help: 'Brings very loud and very soft parts slightly closer together so the song is easier to listen to. Off for Gentle to keep the original feeling.' },
+  { key: 'loudness', title: 'Loudness normalisation', help: 'Sets the overall volume to a comfortable, modern listening level without ever letting it distort.' },
+  { key: 'stereo', title: 'Mono / channel balance preservation', help: 'Old songs were often recorded in mono (one channel). This keeps mono songs mono and fixes one side being louder than the other.' },
+  { key: 'trimSilence', title: 'Trim surrounding silence', help: 'Cuts long empty silence or noise before the song starts and after it ends, with a soft fade so it does not click.' },
+  { key: 'bandwidthExtension', title: 'Synthetic bandwidth extension (optional)', help: 'Adds made-up "air" and brightness above what the old recording contains. It is NOT original sound, can sound artificial, and is off by default.' },
 ]
+const presetHelp: Record<Preset, string> = {
+  gentle: 'Gentle: the lightest touch. Removes only the most distracting noise and keeps the recording almost exactly as it was. Best for recordings that are already fairly clean.',
+  balanced: 'Balanced (recommended): clearer sound with noticeably less hiss, hum and clicks, while keeping the natural voice and instruments. Start here.',
+  strong: 'Strong: for badly damaged recordings. Removes much more noise, but listen carefully — voices can start to sound thin or watery.',
+}
 type Progress = { stage: string; fraction: number; phase: 'decode' | 'analyze' | 'restore' }
 const issueLabels = { hiss: 'Hiss', hum: 'Hum', clicks: 'Clicks', clipping: 'Clipped peaks', dc: 'Offset', imbalance: 'Balance', lowLevel: 'Quiet', bandLimited: 'Limited bandwidth', pseudoStereo: 'Mono', silencePadding: 'Silence' }
 export default function AutoRestorePage() {
@@ -97,11 +108,13 @@ export default function AutoRestorePage() {
       {restored && restored.warnings.length > 0 && <Notice tone="warning" title="Listen before exporting"><ul className="list-inside list-disc space-y-1">{restored.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Notice>}
       </div>
       <div className="space-y-5"><Card className="space-y-5"><h2 className="text-lg font-semibold">Restoration character</h2><div className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1" role="group" aria-label="Restoration preset">{(['gentle', 'balanced', 'strong'] as const).map(p => <Button key={p} aria-pressed={preset === p} variant={preset === p ? 'primary' : 'ghost'} onClick={() => { setPreset(p); setOverrides({}) }}>{p[0].toUpperCase() + p.slice(1)}</Button>)}</div>
+        <p className="text-sm text-muted" data-testid="preset-help">{presetHelp[preset]}</p>
         <Slider label="Intensity" min={0} max={100} value={intensity} onChange={setIntensity} format={v => `${v}%`} />
-        <p className="text-xs text-muted">Balanced adapts to detected damage. Changes apply after a short pause. Higher intensity can affect musical detail.</p>
-        <details><summary className="min-h-10 cursor-pointer py-2">What was applied / module controls</summary><div className="mt-2 space-y-2">{settings && modules.map(({ key, title }) => <div key={key}><label className="flex min-h-10 items-center gap-3 text-sm"><input type="checkbox" checked={settings[key].enabled} onChange={e => setOverrides(s => ({ ...s, [key]: e.target.checked }))} />{title}</label>{applied && restored?.log.find(l => l.module === key) && <p className="ml-6 text-xs text-muted">{restored.log.find(l => l.module === key)!.note}</p>}</div>)}
+        <p className="text-xs text-muted">How strongly the chosen style is applied. Lower = closer to the original, higher = more cleaning. If voices start to sound "underwater" or metallic, turn it down. Changes are heard after a short pause.</p>
+        <p className="text-xs text-muted">Tip: use the <strong>Original / Restored</strong> buttons above (or keys A and B) to switch while the song plays. Both are played at the same volume so you judge the cleaning, not the loudness. On a recording that was already restored you may hear very little difference — that is normal.</p>
+        <details><summary className="min-h-10 cursor-pointer py-2">What was applied / individual repairs (tick or untick each one)</summary><div className="mt-2 space-y-2">{settings && modules.map(({ key, title, help }) => <div key={key}><label className="flex min-h-10 items-center gap-3 text-sm"><input type="checkbox" checked={settings[key].enabled} onChange={e => setOverrides(s => ({ ...s, [key]: e.target.checked }))} />{title}</label><p className="ml-7 text-xs text-muted">{help}</p>{applied && restored?.log.find(l => l.module === key) && <p className="ml-6 text-xs text-muted">{restored.log.find(l => l.module === key)!.note}</p>}</div>)}
           <Slider label="Target loudness" min={-24} max={-12} value={targetLufs} onChange={setTargetLufs} format={v => `${v} LUFS`} />
-          <p className="text-xs text-muted">A true-peak safety limiter always runs at −1 dBTP. Peak protection may keep the result below the target loudness.</p>
+          <p className="text-xs text-muted">How loud the finished song is. −16 is a comfortable level like most music apps; −14 is louder, −20 quieter. A safety limiter always prevents distortion, so very dynamic songs may end up a little quieter than the target.</p>
           <Notice tone="warning">Synthetic — adds new high-frequency content that was not in the original recording. Bandwidth extension is off by default.</Notice>
         </div></details>
       </Card>{restored && <ExportPanel key={name} audio={restored.audio} name={name} mono={report.isEffectivelyMono} />}</div>
