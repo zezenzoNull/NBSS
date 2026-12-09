@@ -9,6 +9,7 @@ import { engines, selectEngine } from '../features/video/engine'
 import { exportErrorMessage } from '../features/video/errors'
 import { probeVideo } from '../features/video/engine/webcodecs'
 import { outputDimensions } from '../features/video/engine/dimensions'
+import { canStreamCopy } from '../features/video/engine/filterGraph'
 import { PRESETS, estimateOutputBytes, validateSettings } from '../features/video/presets'
 import { chooseDestination, outputName, removeTemp, saveVideoBlob, storageFree } from '../features/video/storage'
 import { clipDuration, emptyClip, usableClips, type ClipInfo, type EngineId, type JoinProgress, type JoinSettings } from '../features/video/types'
@@ -197,7 +198,8 @@ export default function VideoJoinerPage() {
       </Card>
       <Card><h2 className="mb-4 text-xl font-semibold">4. Output quality</h2>
         <OutputSettings settings={settings} onChange={setSettings} forced={forced} onForce={setForced} selected={selected}
-          estimated={estimated} free={free} width={dimensions.width} height={dimensions.height} capped={dimensions.capped} disabled={busy} />
+          estimated={estimated} free={free} width={dimensions.width} height={dimensions.height} capped={dimensions.capped} disabled={busy}
+          copyable={valid.length > 1 && canStreamCopy(valid, settings.keepAudio)} />
         {!supportsOPFS() && !supportsFileSystemAccess() && estimated > 300 * 1024 * 1024 && <div className="mt-3"><Notice tone="warning">This browser must hold the output in memory. Estimated size exceeds 300 MB; choose Small or use a browser with disk-backed storage.</Notice></div>}
       </Card>
       <Card><h2 className="mb-3 text-xl font-semibold">5. Export one video</h2>

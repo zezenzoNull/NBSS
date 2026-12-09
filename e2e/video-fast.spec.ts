@@ -72,3 +72,16 @@ test('Original falls back to Balanced with a notice when clips differ', async ({
   const video = probe(path).streams.find((s: { codec_type: string }) => s.codec_type === 'video')
   expect(Math.min(video.width, video.height)).toBeLessThanOrEqual(720)
 })
+
+test('suggests Original when every clip comes from one camera, not otherwise', async ({ page }) => {
+  await page.goto('/?e2e=1#/video'); await page.waitForLoadState('networkidle')
+  await page.locator('input[type=file]').first().setInputFiles(same.map(fixture))
+  await expect(page.getByText('These clips can be joined almost instantly')).toBeVisible()
+  await page.getByRole('button', { name: 'Use Original · fastest', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Original · fastest', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('These clips can be joined almost instantly')).toHaveCount(0)
+  await page.goto('/?e2e=1#/video'); await page.reload(); await page.waitForLoadState('networkidle')
+  await page.locator('input[type=file]').first().setInputFiles(['clip1.mp4', 'clip2.mp4'].map(fixture))
+  await expect(page.getByText(/2 clips · 2 ready/)).toBeVisible()
+  await expect(page.getByText('These clips can be joined almost instantly')).toHaveCount(0)
+})

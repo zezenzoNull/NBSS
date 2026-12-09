@@ -2,9 +2,11 @@ import { Button, Notice, formatBytes } from '../../../components/ui'
 import { PRESETS } from '../presets'
 import type { EngineId, JoinSettings } from '../types'
 
-export function OutputSettings({ settings, onChange, forced, onForce, selected, estimated, free, width, height, capped, disabled }: {
+export function OutputSettings({ settings, onChange, forced, onForce, selected, estimated, free, width, height, capped, disabled, copyable = false }: {
   settings: JoinSettings; onChange: (s: JoinSettings) => void; forced: EngineId | 'auto'; onForce: (s: EngineId | 'auto') => void
   selected: EngineId | null; estimated: number; free?: number; width: number; height: number; capped: boolean; disabled: boolean
+  /** All clips share one camera format, so 'Original' can join them without re-compressing. */
+  copyable?: boolean
 }) {
   const numeric = (label: string, key: 'maxHeight' | 'videoBitrate' | 'audioBitrate', min: number, max: number, factor = 1, step = 1) =>
     <label className="text-sm">{label}<input type="number" min={min} max={max} step={step} disabled={disabled} value={settings[key] / factor}
@@ -13,6 +15,10 @@ export function OutputSettings({ settings, onChange, forced, onForce, selected, 
     <div className="flex flex-wrap gap-2">{(['original', 'small', 'balanced', 'high', 'custom'] as const).map(preset => <Button key={preset} aria-pressed={settings.preset === preset}
       disabled={disabled} variant={settings.preset === preset ? 'primary' : 'secondary'} onClick={() => onChange(preset === 'custom'
         ? { ...settings, preset } : { ...PRESETS[preset], keepAudio: settings.keepAudio, fit: settings.fit })}>{preset === 'original' ? 'Original · fastest' : preset[0].toUpperCase() + preset.slice(1)}</Button>)}</div>
+    {copyable && settings.preset !== 'original' && <Notice title="These clips can be joined almost instantly">
+      They all come from the same camera with the same settings. <strong>Original · fastest</strong> joins them in seconds, even on a slow phone, at the camera’s full quality (bigger file).
+      <div className="mt-2"><Button disabled={disabled} onClick={() => onChange({ ...PRESETS.original, keepAudio: settings.keepAudio, fit: settings.fit })}>Use Original · fastest</Button></div>
+    </Notice>}
     <p className="text-sm text-muted" data-testid="video-preset-help">{{
       original: 'Original · fastest: joins the clips without re-compressing them, so it finishes in seconds even on slow phones and keeps the camera’s full quality. The file is as big as the clips added together. Works when all clips come from the same camera with the same settings; otherwise it automatically uses Balanced. Trimmed edges may shift by up to about 2 seconds.',
       small: 'Small: 480p, smallest file. Good for WhatsApp and phones with little storage. Picture is softer on a big TV.',
