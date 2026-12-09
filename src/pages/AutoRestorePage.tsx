@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { takePendingFiles } from '../app/pendingFiles'
+import { addRecent } from '../app/recentProjects'
 import { Badge, Button, Card, FileDropZone, Notice, ProgressBar, Slider, formatTime } from '../components/ui'
 import { buildSettings } from '../features/audio/dsp'
 import type { Preset, RestorationSettings } from '../features/audio/dsp'
@@ -31,8 +33,11 @@ export default function AutoRestorePage() {
     s.loudness.targetLufs = targetLufs
     return s
   }, [original, preset, intensity, overrides, targetLufs])
+  // Files handed over from Home → "Import files" (consumed once).
+  useEffect(() => { const [handed] = takePendingFiles('auto'); if (handed) void importFile(handed) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { generation.current++; abort.current?.abort(); worker.current.dispose() }, [])
   const importFile = async (file: File) => {
+    void addRecent({ id: `auto-${file.name}-${file.size}`, kind: 'auto', title: file.name, updatedAt: Date.now(), route: '/audio/auto' }).catch(() => {})
     const id = ++generation.current; worker.current.cancel(); abort.current?.abort(); const controller = new AbortController(); abort.current = controller; pending.current = null; workerLoaded.current = false
     setOriginal(null); setRestored(null); setApplied(null); setError(''); setWarnings([]); setName(file.name); setPreset('balanced'); setIntensity(65); setOverrides({}); setCancelled(false); setProgress({ stage: 'Opening recording', fraction: 0, phase: 'decode' })
     try {

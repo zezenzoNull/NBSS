@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { takePendingFiles } from '../app/pendingFiles'
+import { addRecent } from '../app/recentProjects'
 import { arrayMove } from '@dnd-kit/sortable'
 import { Button, Card, FileDropZone, Notice, ProgressBar, formatBytes, formatTime } from '../components/ui'
 import { supportsOPFS, supportsFileSystemAccess } from '../lib/platform'
@@ -73,12 +75,15 @@ export default function VideoJoinerPage() {
   }, [])
   function addFiles(files: File[]) {
     if (!files.length || busy) return
+    void addRecent({ id: 'video-session', kind: 'video', title: `Video join · ${files.length} new clip${files.length === 1 ? '' : 's'}`, updatedAt: Date.now(), route: '/video' }).catch(() => {})
     const entries = files.map(emptyClip)
     entries.forEach(c => ids.current.add(c.id))
     setClips(current => [...current, ...entries])
     setPending(current => new Set([...current, ...entries.map(c => c.id)]))
     queue.current.push(...entries); setError(''); setMessage(''); pump()
   }
+  // Files handed over from Home → "Import files" (consumed once).
+  useEffect(() => { const handed = takePendingFiles('video'); if (handed.length) addFiles(handed) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   function removeClip(id: string) {
     ids.current.delete(id)
     const clip = clips.find(c => c.id === id)
