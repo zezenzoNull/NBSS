@@ -5,7 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "predev": "node scripts/copy-ffmpeg-core.mjs",
+    "build": "node scripts/copy-ffmpeg-core.mjs && tsc -b && vite build",
+    "build:pages": "node scripts/build-pages.mjs",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "gen:icons": "node scripts/gen-icons.mjs",
+    "cap:sync": "npm run build && npx cap sync android",
+    "android:debug": "cd android && gradlew assembleDebug",
     "lint": "oxlint",
     "preview": "vite preview"
   },

@@ -28,6 +28,8 @@ public/ffmpeg/
 test-fixtures/generated/
 playwright-report/
 test-results/
+coverage/
+dev-dist/
 *.keystore
 *.jks
 keystore.properties
