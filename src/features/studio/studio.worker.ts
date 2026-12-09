@@ -1,8 +1,9 @@
+import { audibleRange, statistics, loudnessTrace, nextProblem } from '../audio/dsp/studioTools'
 import type { AudioData } from '../audio/dsp/types'
 import { createProject, audioSlice, type EffectOp } from './project'
 import { loadAudio, storeAudio } from './storage'
 import { RenderCache, applyOp, sourceKey } from './render'
-import { buildPeaks, visiblePeaks, type PeakPyramid } from './peaks'
+import { buildPeaks, peakRange, visiblePeaks, type PeakPyramid } from './peaks'
 import { averageSpectrum, captureProfile, spectrogramTile, type SpectrogramTile } from './visuals'
 import type { Request, Response, Results, RenderResult } from './protocol'
 
@@ -23,6 +24,7 @@ function rendered(audio: AudioData): RenderResult {
   tiles.clear()
   return {
     audio,
+    peak: Math.max(...pyramids.flatMap((p) => peakRange(p, 0, audio.channels[0].length).map(Math.abs))),
     overview: pyramids.map((p) => visiblePeaks(p, 0, audio.channels[0].length, 800)),
     spectrum: averageSpectrum(audio),
   }
@@ -32,11 +34,13 @@ scope.onmessage = async ({ data: m }) => {
     scope.postMessage({ id: m.id, type: 'progress', fraction, stage })
   try {
     let result: unknown
-    if (m.type === 'chain') {
+    if (m.type === 'retainClip') {
+      result = await storeAudio(await loadAudio(m.data.clip), 'Pasted audio')
+    } else if (m.type === 'chain') {
       let a = m.data.audio
       for (let i = 0; i < m.data.ops.length; i++) {
         const op = m.data.ops[i]
-        if (['cut', 'paste', 'delete', 'crop', 'insertSilence'].includes(op.type)) continue
+        if (['cut', 'paste', 'delete', 'crop', 'insertSilence', 'repair'].includes(op.type)) continue
         a = applyOp(
           a,
           { ...op, start: 0, end: a.channels[0].length } as EffectOp,
@@ -48,7 +52,7 @@ scope.onmessage = async ({ data: m }) => {
       result = a
     } else if (m.type === 'init') {
       progress(0, 'Storing original recording locally')
-      const ref = await storeAudio(m.data.audio, m.data.name)
+      const ref = { ...await storeAudio(m.data.audio, m.data.name), ...m.data.format }
       source = m.data.audio
       sourceId = sourceKey(ref)
       cache.clear()
@@ -69,8 +73,12 @@ scope.onmessage = async ({ data: m }) => {
       result = rendered(cache.render(source, project, clips, progress))
     } else {
       if (!current) throw new Error('Open a recording first.')
-      if (m.type === 'copy')
-        result = await storeAudio(audioSlice(current, m.data.start, m.data.end), 'Clipboard')
+      if (m.type === 'trimBounds') result = audibleRange(current, m.data.threshold, m.data.keepMs)
+      else if (m.type === 'statistics') result = statistics(audioSlice(current, m.data.start, m.data.end))
+      else if (m.type === 'loudness') result = loudnessTrace(current)
+      else if (m.type === 'find') result = nextProblem(current, m.data.from, m.data.kind)
+      else if (m.type === 'copy')
+        result = await storeAudio(audioSlice(current, m.data.start, m.data.end), 'Clipboard', true)
       else if (m.type === 'preview') {
         const op = m.data.op
         const processed = applyOp(current, op, clips, progress)

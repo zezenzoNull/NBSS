@@ -1,13 +1,14 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny'
-import { parseWav } from './wav'
+import { parseWav, wavFormat } from './wav'
 import { validateAudio } from '../dsp/types'
 import type { AudioData } from '../dsp/types'
 export type DecodeRequest = { type: 'decode'; file: File } | { type: 'parse'; bytes: Uint8Array<ArrayBuffer> }
-export type DecodeResponse = { type: 'decoded'; audio: AudioData } | { type: 'fallback'; nativeRate?: number; reason: string } | { type: 'progress'; fraction: number } | { type: 'warning'; message: string }
+export type DecodeResponse = { type: 'decoded'; audio: AudioData; format?: { bitDepth: number; float: boolean } } | { type: 'fallback'; nativeRate?: number; reason: string } | { type: 'progress'; fraction: number } | { type: 'warning'; message: string }
 const scope = globalThis as unknown as { onmessage: ((e: MessageEvent<DecodeRequest>) => void) | null; postMessage: (v: DecodeResponse, transfer?: Transferable[]) => void }
 scope.onmessage = e => { void run(e.data) }
 async function run(request: DecodeRequest) {
   let input: Input | undefined, nativeRate: number | undefined
+  const format = request.type === 'decode' ? wavFormat(await request.file.arrayBuffer()) : wavFormat(request.bytes)
   try {
     let audio: AudioData
     if (request.type === 'parse') audio = parseWav(request.bytes)
@@ -34,10 +35,10 @@ async function run(request: DecodeRequest) {
       for (const chunk of chunks) chunk.channels.forEach((x, c) => planar[c].set(x, chunk.offset))
       audio = { sampleRate: nativeRate, channels: planar }
     }
-    validateAudio(audio); scope.postMessage({ type: 'decoded', audio }, audio.channels.map(c => c.buffer as ArrayBuffer))
+    validateAudio(audio); scope.postMessage({ type: 'decoded', audio, format }, audio.channels.map(c => c.buffer as ArrayBuffer))
   } catch (error) {
     // PCM WAV is decodable even on platforms with no WebCodecs AudioDecoder.
-    if (request.type === 'decode') try { const audio = parseWav(await request.file.arrayBuffer()); scope.postMessage({ type: 'decoded', audio }, audio.channels.map(c => c.buffer as ArrayBuffer)); return } catch { /* continue native/browser fallback */ }
+    if (request.type === 'decode') try { const audio = parseWav(await request.file.arrayBuffer()); scope.postMessage({ type: 'decoded', audio, format }, audio.channels.map(c => c.buffer as ArrayBuffer)); return } catch { /* continue native/browser fallback */ }
     scope.postMessage({ type: 'fallback', nativeRate, reason: error instanceof Error ? error.message : 'Unable to decode this recording.' })
   } finally { input?.dispose() }
 }

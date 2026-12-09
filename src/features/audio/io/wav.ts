@@ -46,3 +46,22 @@ export function parseWav(bytes: ArrayBuffer | Uint8Array): AudioData {
   }
   const a = { sampleRate, channels: output }; validateAudio(a); return a
 }
+
+/** Read the actual RIFF fmt chunk, including padded/extended headers. */
+export function wavFormat(bytes: ArrayBuffer | Uint8Array): { bitDepth: number; float: boolean } | undefined {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const text = (i: number) => String.fromCharCode(...b.subarray(i, i + 4))
+  if (b.length < 12 || text(0) !== 'RIFF' || text(8) !== 'WAVE') return
+  for (let off = 12; off + 8 <= b.length;) {
+    const size = v.getUint32(off + 4, true), start = off + 8
+    if (start + size > b.length) return
+    if (text(off) === 'fmt ' && size >= 16) {
+      let tag = v.getUint16(start, true)
+      if (tag === 0xfffe && size >= 40) tag = v.getUint16(start + 24, true)
+      if (tag === 1 || tag === 3) return { bitDepth: v.getUint16(start + 14, true), float: tag === 3 }
+      return
+    }
+    off = start + size + (size & 1)
+  }
+}

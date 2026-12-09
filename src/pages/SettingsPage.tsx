@@ -34,7 +34,7 @@ export default function SettingsPage() {
     setClearing(true); setError(''); setMessage('')
     try {
       await clearLocalData()
-      setMessage('Recent projects and app-private temporary files cleared. Your preferences and exported files are kept.')
+      setMessage('Recent projects and app-private temporary files cleared. Saved Studio projects, their audio, preferences and exported files are kept.')
       if (navigator.storage?.estimate) {
         try { setEstimate(await navigator.storage.estimate()) } catch { setEstimate(null) }
       }
@@ -66,7 +66,7 @@ export default function SettingsPage() {
       <h2 className="text-xl font-semibold">Local storage</h2>
       {estimate && <p className="font-mono text-lg">{formatBytes(estimate.usage ?? 0)} used{estimate.quota !== undefined && <span className="text-sm text-muted"> / {formatBytes(estimate.quota)} available quota</span>}</p>}
       <p className="text-sm text-muted">{storageNote}</p>
-      <p className="text-sm leading-relaxed text-muted">Clear recent-project shortcuts and app-private temporary media. Source files, downloads, preferences, and the offline app cache are kept. Finish any running exports first.</p>
+      <p className="text-sm leading-relaxed text-muted">Clear recent-project shortcuts and app-private temporary media. Saved Studio projects and audio, source files, downloads, preferences, and the offline app cache are kept. Finish any running exports first.</p>
       <Button onClick={() => dialog.current?.showModal()}>Clear local data</Button>
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
@@ -74,7 +74,7 @@ export default function SettingsPage() {
     <Link to="/help" className="inline-flex min-h-11 items-center rounded-lg text-accent underline underline-offset-4">About & licences</Link>
     <dialog ref={dialog} aria-labelledby="clear-title" aria-describedby="clear-description" onCancel={event => { if (clearing) event.preventDefault() }} className="m-auto max-w-md rounded-2xl border border-border bg-surface p-6 text-text shadow-2xl backdrop:bg-black/70">
       <h2 id="clear-title" className="text-xl font-semibold">Clear local data?</h2>
-      <p id="clear-description" className="mt-3 text-sm leading-relaxed text-muted">This permanently removes all recent projects and app-private temporary files for this app. Finish active processing first. Files you imported or exported stay on your device.</p>
+      <p id="clear-description" className="mt-3 text-sm leading-relaxed text-muted">This permanently removes all recent projects and app-private temporary files for this app. Finish active processing first. Saved Studio projects and their audio are kept. Imported and exported files stay on your device.</p>
       <div className="mt-6 flex flex-wrap justify-end gap-3"><Button autoFocus disabled={clearing} onClick={() => dialog.current?.close()}>Cancel</Button><Button disabled={clearing} className="border border-danger text-text" onClick={() => void clear()}>{clearing ? 'Clearing…' : 'Clear data'}</Button></div>
     </dialog>
   </div>

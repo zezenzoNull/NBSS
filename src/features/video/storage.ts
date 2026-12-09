@@ -2,7 +2,7 @@ import { isNativeApp, supportsFileSystemAccess, supportsOPFS } from '../../lib/p
 import { saveBlob, type SaveResult } from '../../lib/saveFile'
 import type { SinkDestination } from './types'
 
-export const outputName = () => `Swar-joined-${new Date().toISOString().replace(/[:.]/g, '-')}.mp4`
+export const outputName = () => `NeeruAI-joined-${new Date().toISOString().replace(/[:.]/g, '-')}.mp4`
 export const isE2E = () => new URLSearchParams(window.location.search).get('e2e') === '1'
 export async function storageFree(): Promise<number | undefined> {
   try { const e = await navigator.storage?.estimate(); return e?.quota === undefined ? undefined : Math.max(0, e.quota - (e.usage ?? 0)) }

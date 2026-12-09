@@ -17,7 +17,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const previousPath = useRef(location.pathname)
   useEffect(() => {
-    document.title = `${titles[location.pathname] ?? 'Page not found'} · Swar Studio`
+    document.title = `${titles[location.pathname] ?? 'Page not found'} · NeeruAI`
     if (previousPath.current !== location.pathname) {
       document.getElementById('main')?.focus()
       previousPath.current = location.pathname
@@ -38,9 +38,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             if (Number(window.history.state?.idx ?? 0) > 0) void navigate(-1)
             else void navigate('/')
           }}><ArrowLeft size={20} aria-hidden="true" /></Button>}
-          <Link to="/" aria-label="Swar Studio home" className="flex min-h-11 items-center gap-2 rounded-lg font-semibold tracking-tight sm:gap-3 sm:text-xl">
+          <Link to="/" aria-label="NeeruAI home" className="flex min-h-11 items-center gap-2 rounded-lg font-semibold tracking-tight sm:gap-3 sm:text-xl">
             <img src={`${import.meta.env.BASE_URL}logo.svg`} width="36" height="36" alt="" />
-            <span>Swar Studio</span>
+            <span>NeeruAI</span>
           </Link>
         </div>
         <nav aria-label="Main navigation" className="flex items-center gap-1 sm:gap-2">
@@ -53,7 +53,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     </header>
     <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">{children}</main>
     <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-border px-4 py-6 text-sm text-muted sm:px-6">
-      <p>Made for the recordings worth keeping.</p>
+      <p>NeeruAI · by Ujjwal. Made for the recordings worth keeping.</p>
       <div className="flex flex-wrap items-center gap-4">
         <InstallApp />
         <Link to="/settings" className="inline-flex min-h-10 items-center rounded hover:text-text">Settings</Link>

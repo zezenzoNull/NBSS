@@ -16,8 +16,8 @@ export default defineConfig({
     scope: base,
     includeAssets: ['logo.svg', 'icons/*.png'],
     manifest: {
-      name: 'Swar Studio — Audio Restoration & Video Joiner',
-      short_name: 'Swar Studio',
+      name: 'NeeruAI — Audio Restoration & Video Joiner',
+      short_name: 'NeeruAI',
       description: 'Restore treasured recordings and combine videos, locally on your device.',
       theme_color: '#0b0d12',
       background_color: '#0b0d12',
@@ -45,6 +45,7 @@ export default defineConfig({
         urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/ffmpeg\//.test(url.pathname),
         handler: 'CacheFirst',
         options: {
+          // Retain legacy cache names so the NeeruAI rename preserves offline data.
           cacheName: 'swar-ffmpeg-core-v1',
           cacheableResponse: { statuses: [200] },
           expiration: { maxEntries: 6, maxAgeSeconds: 30 * 24 * 60 * 60, purgeOnQuotaError: true },
@@ -54,7 +55,7 @@ export default defineConfig({
   })],
   build: { target: 'es2022' },
   worker: { format: 'es' },
-  optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
+  optimizeDeps: { include: ['mediabunny', '@mediabunny/aac-encoder'], exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
   test: {
     globals: true,
     environment: 'node',

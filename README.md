@@ -1,10 +1,12 @@
-# Swar Studio
+# NeeruAI
+
+by Ujjwal
 
 A local audio restoration studio for old recordings and a video joiner for phone clips. Built with React 19, Vite 8, strict TypeScript, and Tailwind 4. Runs as a static website, installable PWA, or Capacitor Android app.
 
 ## Live site
 
-[Open Swar Studio](https://zezenzonull.github.io/NBSS/) — repository `zezenzoNull/NBSS`, deployed under `/NBSS/` by `.github/workflows/deploy-pages.yml`. Deep links use hashes, for example [automatic restoration](https://zezenzonull.github.io/NBSS/#/audio/auto) and [video joiner](https://zezenzonull.github.io/NBSS/#/video). The deployed revision may differ from this worktree. Task F's live Edge checks were attempted but blocked by the execution environment's network policy; see [test results](docs/TESTING.md).
+[Open NeeruAI](https://zezenzonull.github.io/NBSS/) — repository `zezenzoNull/NBSS`, deployed under `/NBSS/` by `.github/workflows/deploy-pages.yml`. Deep links use hashes, for example [automatic restoration](https://zezenzonull.github.io/NBSS/#/audio/auto) and [video joiner](https://zezenzonull.github.io/NBSS/#/video). The deployed revision may differ from this worktree. Task F's live Edge checks were attempted but blocked by the execution environment's network policy; see [test results](docs/TESTING.md).
 
 ## Features
 

@@ -3,6 +3,7 @@ import type { AudioData } from '../audio/dsp/types'
 import { supportsOPFS } from '../../lib/platform'
 import { parseProject, serializeProject, type Project, type SourceRef } from './project'
 
+// Preserve legacy storage names across the NeeruAI rename to keep existing projects readable.
 const database = () =>
   openDB('swar-studio-v1', 1, {
     upgrade(db) {
@@ -24,8 +25,12 @@ export async function readProject(id: string): Promise<Project> {
   return parseProject(JSON.stringify(p))
 }
 /** Raw planar f32 is persisted once; project JSON and clipboard refs contain no PCM. */
-export async function storeAudio(audio: AudioData, fileName: string): Promise<SourceRef> {
-  const key = `swar-studio-${crypto.randomUUID()}`
+export async function storeAudio(audio: AudioData, fileName: string, clipboard = false): Promise<SourceRef> {
+  const hashes = await Promise.all(audio.channels.map(async (c) => {
+    const digest = await crypto.subtle.digest('SHA-256', new Float32Array(c).buffer)
+    return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('')
+  }))
+  const key = clipboard ? 'swar-studio-clipboard' : 'swar-studio-' + audio.sampleRate + '-' + hashes.join('-')
   const ref: SourceRef = {
     sampleRate: audio.sampleRate,
     channels: audio.channels.length,
@@ -37,6 +42,13 @@ export async function storeAudio(audio: AudioData, fileName: string): Promise<So
     let root: FileSystemDirectoryHandle | undefined
     try {
       root = await navigator.storage.getDirectory()
+      if (!clipboard) {
+        try {
+          const existing = await root.getDirectoryHandle(key)
+          const files = await Promise.all(audio.channels.map(async (_, c) => (await existing.getFileHandle(c + '.f32')).getFile()))
+          if (files.every((f, c) => f.size === audio.channels[c].byteLength)) return { ...ref, opfsPath: key }
+        } catch { /* New immutable source. */ }
+      }
       const dir = await root.getDirectoryHandle(key, { create: true })
       for (let c = 0; c < audio.channels.length; c++) {
         const writable = await (
@@ -49,6 +61,11 @@ export async function storeAudio(audio: AudioData, fileName: string): Promise<So
           await writable.abort()
           throw error
         }
+      }
+      if (clipboard) {
+        const files: string[] = []
+        for await (const name of (dir as unknown as { keys(): AsyncIterableIterator<string> }).keys()) files.push(name)
+        for (const name of files) if (!audio.channels.some((_, c) => name === `${c}.f32`)) await dir.removeEntry(name)
       }
       return { ...ref, opfsPath: key }
     } catch {
@@ -86,5 +103,23 @@ export async function loadAudio(ref: SourceRef): Promise<AudioData> {
     throw new Error(
       'The audio referenced by this project is missing. Open it on the original device/browser, or import the original recording again.'
     )
+  }
+}
+
+/** Retain every source and pasted asset referenced by any saved history, including redo. */
+export async function deleteProject(id: string): Promise<void> {
+  const db = await database()
+  await db.delete('projects', id)
+  const keep = new Set(['swar-studio-clipboard'])
+  for (const p of await listProjects()) {
+    keep.add(p.source.opfsPath ?? p.source.idbKey ?? '')
+    for (const op of p.ops) if (op.type === 'paste') keep.add(op.clip.opfsPath ?? op.clip.idbKey ?? '')
+  }
+  for (const key of await db.getAllKeys('pcm')) if (typeof key === 'string' && !keep.has(key)) await db.delete('pcm', key)
+  if (supportsOPFS()) {
+    const root = await navigator.storage.getDirectory()
+    const names: string[] = []
+    for await (const name of (root as unknown as { keys(): AsyncIterableIterator<string> }).keys()) names.push(name)
+    for (const name of names) if (name.startsWith('swar-studio-') && !keep.has(name)) await root.removeEntry(name, { recursive: true })
   }
 }

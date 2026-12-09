@@ -28,7 +28,7 @@ The PWA column means a web app installed from this site, not the Capacitor APK.
 | A/B playback, loudness matching, seek/loop, waveform and spectrum | ✅ controls implemented; listening still required | 🧪 audio activation/background | 🧪 audio activation/background | 🧪 audio activation/background | 🧪 background behaviour | ❌ deferred | ❌ deferred |
 | WAV 16-bit dithered / 24-bit / 32-bit float; mono/rate selection | ✅ local worker encoding | 🧪 saving/memory | 🧪 saving/memory | 🧪 saving/memory | 🧪 saving/memory | ❌ deferred | ❌ deferred |
 | MP3 CBR 128–320 / VBR V0–V2, FLAC 16/24 | ⚠️ first FFmpeg download required; GPL core | 🧪 WASM/memory | 🧪 WASM/memory | 🧪 WASM/memory | 🧪 first online core use | ❌ deferred | ❌ deferred |
-| Studio timeline/selection, noise-profile capture, detailed repair/EQ/dynamics, history, spectrogram | ⚠️ **in progress**, placeholder route here | ⚠️ in progress | ⚠️ in progress | ⚠️ in progress | ⚠️ in progress | ❌ deferred | ❌ deferred |
+| Studio exact editing, history, modeless noiseprint/EQ/dynamics, spectrogram | Implemented; browser/PCM regressions | 412x915 emulation; hardware unverified | Manual check required | Manual check required | Host browser; install unverified | Deferred | Local DSP |
 | Video multi-file import, metadata/thumbnails, corrupt-clip exclusion | ✅ implemented; codec-dependent | 🧪 phone codecs/rotation | 🧪 HEVC/rotation | 🧪 codecs | 🧪 host codecs | ❌ deferred | ❌ deferred |
 | Reorder by drag/touch/keyboard or up/down; remove; trim; sequential preview | ✅ implemented; video suite covers button order/trim | 🧪 real touch/rotation | 🧪 real touch | 🧪 device | 🧪 device | ❌ deferred | ❌ deferred |
 | Small/Balanced/High/custom, resolution/bitrate/fps, contain/crop | ✅ implemented | 🧪 codec probe/device | 🧪 codec probe/device | 🧪 codec probe/device | 🧪 host codecs | ❌ deferred | ❌ deferred |
@@ -59,3 +59,18 @@ API availability does not guarantee H.264/AAC support. `supportsWebCodecs()` req
 global encoder/decoder constructors before the worker's AAC fallback is reachable; this is more
 restrictive than Mediabunny's own extension capabilities. These platform cells are code-based
 limitations and manual-check requirements, not browser test results.
+
+## NeeruAI Studio update (Task H, 2026-12-10)
+
+Pro Tools adds auto mains removal, profile-free DeHiss, independent click/crackle
+strengths, clipped-peak repair, document-to-playhead LUFS/true peak, LUFS normalization,
+statistics, clipping/glitch search, auto trim, markers/regions and WAV extraction,
+short repair and mono/stereo conversion. Render As exposes optional 16-bit TPDF
+dither and resampling without limiting. Worker DSP is covered by generated-WAV
+tests; the meter is not certified and repair is approximate. Full PCM is loaded.
+
+Above-two-channel editing and 32-channel recording remain deferred. ARA and VST/native
+plug-in hosting are unavailable. Settings clearing preserves projects/PCM; Delete
+project collects unreferenced assets. Legacy storage/cache names and /NBSS/ stay.
+See [STUDIO.md](STUDIO.md). Desktop Edge and Android emulation do not establish
+hardware Android, Safari or Firefox support.

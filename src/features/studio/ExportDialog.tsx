@@ -3,24 +3,31 @@ import { exportAudio, type ExportOptions } from '../audio/io/export'
 import type { AudioData } from '../audio/dsp/types'
 import { saveBlob } from '../../lib/saveFile'
 import { formatBytes, ProgressBar } from '../../components/ui'
-import { audioSlice, type SampleRange } from './project'
+import { audioSlice, type SampleRange, type SourceRef } from './project'
 import ClassicDialog, { ClassicButton } from './ClassicDialog'
 
 export default function ExportDialog({
   audio,
   name,
   selection,
+  source,
+  peak,
   onClose,
 }: {
   audio: AudioData
   name: string
   selection: SampleRange
+  source: SourceRef
+  peak: number
   onClose: () => void
 }) {
+  const extension = source.fileName.split('.').at(-1)?.toLowerCase()
+  const format = extension === 'mp3' || extension === 'flac' ? extension : 'wav'
   const [options, setOptions] = useState<ExportOptions>({
-    format: 'wav',
-    sampleRate: audio.sampleRate,
-    depth: 24,
+    format,
+    sampleRate: format === 'mp3' && ![32000, 44100, 48000].includes(audio.sampleRate) ? 44100 : audio.sampleRate,
+    depth: source.bitDepth === 16 ? 16 : source.bitDepth === 24 || format === 'flac' ? 24 : 32,
+    dither: true,
     bitrate: 192,
     vbr: false,
     mono: false,
@@ -103,6 +110,7 @@ export default function ExportDialog({
             <label className="parameter">
               Sample rate{' '}
               <select
+                aria-label="Sample rate"
                 value={options.sampleRate}
                 onChange={(e) => change({ sampleRate: +e.target.value })}
               >
@@ -123,10 +131,11 @@ export default function ExportDialog({
               <label className="parameter">
                 Bit depth{' '}
                 <select
+                  aria-label="Bit depth"
                   value={options.depth}
                   onChange={(e) => change({ depth: +e.target.value as 16 | 24 | 32 })}
                 >
-                  <option value="16">16 bit (TPDF dither)</option>
+                  <option value="16">16 bit</option>
                   <option value="24">24 bit</option>
                   {options.format === 'wav' && <option value="32">32 bit float</option>}
                 </select>
@@ -167,6 +176,7 @@ export default function ExportDialog({
                 </label>
               </>
             )}
+            {options.format !== 'mp3' && options.depth === 16 && <label><input type="checkbox" checked={options.dither !== false} onChange={(e) => change({ dither: e.target.checked })} />TPDF dither for 16-bit output</label>}
             <label>
               <input
                 type="checkbox"
@@ -193,6 +203,7 @@ export default function ExportDialog({
             Sample-rate conversion uses bandlimited sinc filtering. MP3 / FLAC use the local FFmpeg
             encoder.
           </p>
+          {options.format !== 'mp3' && options.depth !== 32 && peak >= 1 && <p role="alert">This audio reaches or exceeds full scale. Integer export clips samples above 0 dBFS. Lower the volume, use Limiter explicitly, or choose 32-bit float WAV.</p>}
           {busy && <ProgressBar value={progress} label={message} />}
           {!busy && <p role="status">{message}</p>}
           {result && <p>{formatBytes(result.size)} ready.</p>}

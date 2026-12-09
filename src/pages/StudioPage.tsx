@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { AudioData } from '../features/audio/dsp/types'
 import { decodeAudio } from '../features/audio/io/decode'
-import { addRecent } from '../app/recentProjects'
+import { addRecent, removeRecent } from '../app/recentProjects'
 import { takePendingFiles } from '../app/pendingFiles'
 import { formatBytes, ProgressBar, cx } from '../components/ui'
 import { saveBlob } from '../lib/saveFile'
@@ -18,10 +18,13 @@ import {
   type SampleRange,
   type SourceRef,
 } from '../features/studio/project'
-import { listProjects, readProject, saveProject } from '../features/studio/storage'
+import { deleteProject, listProjects, readProject, saveProject } from '../features/studio/storage'
 import type { RenderResult } from '../features/studio/protocol'
 import ClassicDialog, { ClassicButton } from '../features/studio/ClassicDialog'
 import EffectDialog, { type EffectKind } from '../features/studio/EffectDialog'
+import Regions from '../features/studio/Regions'
+import { moveAnnotations } from '../features/studio/annotations'
+import Measurements from '../features/studio/Measurements'
 import ExportDialog from '../features/studio/ExportDialog'
 import BatchDialog from '../features/studio/BatchDialog'
 import WaveEditor, {
@@ -32,8 +35,10 @@ import WaveEditor, {
 import Scopes, { timeLabel } from '../features/studio/Scopes'
 import Icon, { type IconName } from '../features/studio/Icon'
 import '../features/studio/classic.css'
+import { version } from '../../package.json'
 
 type UtilityDialog =
+  | 'deleteProject'
   | 'projects'
   | 'properties'
   | 'help'
@@ -51,9 +56,10 @@ type MenuItem = {
   disabled?: boolean
   hint?: string
   checked?: boolean
+  submenu?: MenuItem[]
 } | null
 const shortcuts =
-  'Ctrl+N New · Ctrl+O Open · Ctrl+S Save · Ctrl+Z Undo · Ctrl+Shift+Z / Ctrl+Y Redo · Ctrl+X/C/V Cut/Copy/Paste · Delete Clear · Ctrl+T Crop · Ctrl+A Select All · Space Play/Stop · Home/End Seek · ↑/↓ Zoom · Ctrl+L Loop · F1 Help.'
+  'M Marker · Ctrl+Shift+P Properties · Shift+Home/End Extend · Ctrl+N New · Ctrl+O Open · Ctrl+S Save · Ctrl+Z Undo · Ctrl+Shift+Z / Ctrl+Y Redo · Ctrl+X/C/V Cut/Copy/Paste · Delete Clear · Ctrl+T Crop · Ctrl+A Select All · Space Play/Stop · Home/End Seek · ↑/↓ Zoom · Ctrl+L Loop · F1 Help.'
 
 export default function StudioPage() {
   const navigate = useNavigate(),
@@ -65,6 +71,10 @@ export default function StudioPage() {
   const [project, setProject] = useState<Project>(),
     [render, setRender] = useState<RenderResult>(),
     [projects, setProjects] = useState<Project[]>([])
+  const [regionsVisible, setRegionsVisible] = useState(false)
+  const [proTools, setProTools] = useState(true)
+  const [measurement, setMeasurement] = useState<'loudness' | 'statistics'>()
+  const [arrangement, setArrangement] = useState<'tile' | 'cascade'>('tile')
   const [clipboard, setClipboard] = useState<SourceRef>(),
     [menu, setMenu] = useState<string>(),
     [utility, setUtility] = useState<UtilityDialog>()
@@ -99,6 +109,8 @@ export default function StudioPage() {
     hydrated = useRef(false),
     mounted = useRef(true)
   const paused = useRef(false)
+  const playMode = useRef<'all' | 'selection' | 'cursor'>('cursor')
+  const playOrigin = useRef(0)
   const length = render?.audio.channels[0].length ?? 0,
     rate = render?.audio.sampleRate ?? 44100
   const selected = !!project && project.selection.end > project.selection.start
@@ -142,6 +154,7 @@ export default function StudioPage() {
     setProjects(await listProjects())
   }
   function accept(p: Project, result: RenderResult) {
+    setEffect(undefined)
     const n = result.audio.channels[0].length
     const next = {
       ...p,
@@ -152,6 +165,7 @@ export default function StudioPage() {
         end: Math.min(n, Math.max(p.view.start + 32, p.view.end)),
       },
     }
+    playOrigin.current = next.selection.start / result.audio.sampleRate
     playback.setAudio(result.audio)
     playback.seek(next.selection.start / result.audio.sampleRate)
     paused.current = false
@@ -178,6 +192,7 @@ export default function StudioPage() {
       }
       return
     }
+    setEffect(undefined)
     await run(async (signal) => {
       const decoded = await decodeAudio(file, {
         signal,
@@ -186,7 +201,7 @@ export default function StudioPage() {
       progress(0, 'Building project and waveform')
       const opened = await client.request(
         'init',
-        { audio: decoded.audio, name: file.name },
+        { audio: decoded.audio, name: file.name, format: decoded.format },
         progress
       )
       const p = accept(opened.project, opened.result)
@@ -197,6 +212,7 @@ export default function StudioPage() {
     }, 'Opening recording')
   }
   async function reopen(p: Project) {
+    setEffect(undefined)
     await run(async () => {
       const result = await client.request('render', { project: p }, progress)
       await persist(accept(p, result))
@@ -209,6 +225,12 @@ export default function StudioPage() {
     if (!project) return
     await run(async () => {
       playback.endPreview()
+      if (op.type === 'autoTrim') {
+        await ensureWorker()
+        const bounds = await client.request('trimBounds', { threshold: op.threshold, keepMs: op.keepMs })
+        op = { ...op, trimStart: bounds.start }
+      }
+      if (op.type === 'paste') op = { ...op, clip: await client.request('retainClip', { clip: op.clip }) }
       const next = addOp(project, op),
         result = await client.request('render', { project: next }, progress)
       const delta = result.audio.channels[0].length - length
@@ -221,6 +243,9 @@ export default function StudioPage() {
         next.selection = { start: op.start, end: Math.max(op.start, op.end + delta) }
       if (op.type === 'crop')
         next.view = { ...next.view, start: 0, end: result.audio.channels[0].length }
+      next.annotations = moveAnnotations(project.annotations ?? [], op, length, result.audio.channels[0].length)
+      next.selectionHistory![next.cursor - 1].annotationsAfter = next.annotations
+      next.selectionHistory![next.cursor - 1].after = { ...next.selection }
       const accepted = accept(next, result)
       setEffect(undefined)
       await persist(accepted)
@@ -229,8 +254,13 @@ export default function StudioPage() {
   }
   async function jump(cursor: number) {
     if (!project || cursor < 0 || cursor > project.ops.length || cursor === project.cursor) return
+    setEffect(undefined)
     await run(async () => {
-      const p = { ...project, cursor, updatedAt: Date.now() }
+      const record = project.selectionHistory?.[cursor < project.cursor ? cursor : cursor - 1]
+      const fallback = project.ops[cursor < project.cursor ? cursor : cursor - 1]
+      const selection = record ? (cursor < project.cursor ? record.before : record.after) : fallback ? { start: fallback.start, end: 'end' in fallback ? fallback.end : fallback.start } : project.selection
+      const annotations = record ? (cursor < project.cursor ? record.annotationsBefore : record.annotationsAfter) : project.annotations
+      const p = { ...project, cursor, selection, annotations, updatedAt: Date.now() }
       const result = await client.request('render', { project: p }, progress)
       await persist(accept(p, result))
       setHint(cursor ? `History: ${opName(p.ops[cursor - 1])}` : 'Original audio')
@@ -245,30 +275,33 @@ export default function StudioPage() {
       setClipboard(clip)
       setHint('Selection copied to the internal clipboard.')
     }, 'Copying selection')
-    if (cut && clip) await commit({ type: 'cut', ...project.selection, boundaryFade: true })
+    if (cut && clip) await commit({ type: 'cut', ...project.selection, boundaryFade: false })
   }
   function stop() {
     playback.stop()
+    playback.seek(playOrigin.current)
     paused.current = false
     setPlaying(false)
   }
   function toggleLoop() {
     const enabled = !loop
     setLoop(enabled)
-    const start = selected ? project!.selection.start : 0
-    const end = selected ? project!.selection.end : length
-    playback.setLoopRegion(start / rate, end / rate, enabled)
+    if (playMode.current === 'selection' && selected) playback.setLoopRegion(project!.selection.start / rate, project!.selection.end / rate, enabled)
+    else playback.setLooping(enabled)
   }
   function play(selection = false, all = false) {
     if (!project || !length) return
     const position = playback.position * rate
+    const resuming = paused.current && !all
+    if (!resuming) playMode.current = all ? 'all' : selection && selected ? 'selection' : 'cursor'
     playback.setAudio(render!.audio)
-    const from = all ? 0 : project.selection.start
-    const end = selection && selected ? project.selection.end : length
+    const from = resuming ? playback.range.start * rate : all ? 0 : project.selection.start
+    const end = resuming ? playback.range.end * rate : selection && selected ? project.selection.end : length
     const start = !all && paused.current && position >= from && position < end ? position : from
+    if (!resuming) playOrigin.current = start / rate
     paused.current = false
     void playback
-      .play(start / rate, end / rate, loop)
+      .play(start / rate, end / rate, loop, from / rate)
       .then(() => setPlaying(playback.isPlaying))
       .catch((e) => setError(String(e)))
   }
@@ -289,8 +322,9 @@ export default function StudioPage() {
     if (project) changeView(zoomView(project.view, length, factor))
   }
   function showEffect(kind: EffectKind, initialPreset = 0) {
-    if (project && length) {
+    if (project && (length || kind === 'insertSilence')) {
       playback.endPreview()
+      playback.seek(project.selection.start / rate)
       setEffectPreset(initialPreset)
       setEffect(kind)
     }
@@ -298,25 +332,48 @@ export default function StudioPage() {
   function closeProject() {
     stop()
     setProject(undefined)
+    setMeasurement(undefined)
+    setRegionsVisible(false)
     setRender(undefined)
     setEffect(undefined)
     hydrated.current = false
     client.cancel()
     setHint('Ready')
   }
-  async function capture() {
-    if (!project || !selected) {
-      setError('Select a noise-only range first.')
-      return
-    }
+  async function capture(): Promise<string | undefined> {
+    if (!project || !selected) return 'Select a noise-only pause first, then capture.'
+    let failure: string | undefined
+    await run(async () => {
+      try {
+        await ensureWorker()
+        const power = await client.request('profile', project.selection)
+        const p = { ...project, noiseProfile: { power, sampleRate: rate }, updatedAt: Date.now() }
+        setProject(p)
+        await persist(p)
+        setHint('Noiseprint captured. Select the region to reduce, then Preview or OK.')
+      } catch (e) { failure = e instanceof Error ? e.message : String(e) }
+    }, 'Capturing noiseprint')
+    return failure
+  }
+  async function findProblem(kind: 'clipping' | 'glitch') {
+    if (!project) return
     await run(async () => {
       await ensureWorker()
-      const power = await client.request('profile', project.selection)
-      const p = { ...project, noiseProfile: { power, sampleRate: rate }, updatedAt: Date.now() }
-      setProject(p)
-      await persist(p)
-      setHint('Noiseprint captured. Select the region to reduce, then Preview or OK.')
-    }, 'Capturing noiseprint')
+      const found = await client.request('find', { from: project.selection.end + (selected ? 1 : 0), kind })
+      if (found) { selectRange(found); setHint('Next ' + kind + ' selected. Search wraps at the end.') }
+      else setHint('No ' + kind + ' found.')
+    }, 'Finding ' + kind)
+  }
+  function openMeasurement(kind: 'loudness' | 'statistics') {
+    void ensureWorker().then(() => setMeasurement(kind)).catch((e) => setError(String(e)))
+  }
+  function addAnnotation(region: boolean) {
+    if (!project || (region && !selected)) return
+    const start = !region && playback.isPlaying ? Math.min(length, Math.round(playback.position * rate)) : project.selection.start
+    const annotations = project.annotations ?? []
+    const entry = { id: crypto.randomUUID(), name: (region ? 'Region ' : 'Marker ') + (annotations.length + 1), start, end: region ? project.selection.end : start }
+    setProject({ ...project, annotations: [...annotations, entry], updatedAt: Date.now() })
+    setHint(entry.name + ' inserted.')
   }
   function save() {
     if (project)
@@ -382,7 +439,7 @@ export default function StudioPage() {
     return () => clearInterval(timer)
   }, [playback])
   useEffect(() => {
-    document.title = `Swar Studio - ${project?.name ?? 'Untitled'}`
+    document.title = `NeeruAI - [${project?.name ?? 'Untitled'}]`
   }, [project?.name])
 
   const item = (
@@ -393,7 +450,8 @@ export default function StudioPage() {
     hintText?: string
   ): MenuItem => ({ label, action, key, disabled, hint: hintText ?? label })
   const fx = (label: string, kind: EffectKind) =>
-    item(label, () => showEffect(kind), undefined, !project || !length)
+    item(label, () => showEffect(kind), undefined, !project || (!length && kind !== 'insertSilence'))
+  const sub = (label: string, submenu: MenuItem[]): MenuItem => ({ label, submenu, action: () => {} })
   const menus: Record<string, MenuItem[]> = {
     File: [
       item(
@@ -408,6 +466,7 @@ export default function StudioPage() {
       item('Open project…', () => setUtility('projects')),
       item('Open project file…', () => projectInput.current?.click()),
       item('Close', closeProject, undefined, !project),
+      item('Delete project…', () => setUtility('deleteProject'), undefined, !project),
       null,
       item('Save', save, 'Ctrl+S', !project),
       item(
@@ -434,7 +493,7 @@ export default function StudioPage() {
       item('Export / Render As…', () => setUtility('export'), undefined, !project || !length),
       null,
       item('Recent projects', () => setUtility('projects')),
-      item('Properties…', () => setUtility('properties'), undefined, !project),
+      item('Properties…', () => setUtility('properties'), 'Ctrl+Shift+P', !project),
       null,
       item('Back to home', () => void navigate('/')),
     ],
@@ -467,7 +526,7 @@ export default function StudioPage() {
               type: 'paste',
               ...project.selection,
               clip: clipboard,
-              boundaryFade: true,
+              boundaryFade: false,
             })
         },
         'Ctrl+V',
@@ -476,7 +535,7 @@ export default function StudioPage() {
       item(
         'Delete (Clear)',
         () => {
-          if (project) void commit({ type: 'delete', ...project.selection, boundaryFade: true })
+          if (project) void commit({ type: 'delete', ...project.selection, boundaryFade: false })
         },
         'Del',
         !selected
@@ -509,6 +568,7 @@ export default function StudioPage() {
       ),
     ],
     View: [
+      sub('Toolbars', [{ label: 'Pro Tools', checked: proTools, action: () => setProTools((v) => !v) }]),
       { label: 'Time Display', checked: timeVisible, action: () => setTimeVisible((v) => !v) },
       { label: 'Play Meters', checked: meters, action: () => setMeters((v) => !v) },
       {
@@ -530,8 +590,8 @@ export default function StudioPage() {
       },
       { label: 'Auto-scroll playback', checked: follow, action: () => setFollow((v) => !v) },
     ],
+    Insert: [fx('Silence…', 'insertSilence'), item('Marker', () => addAnnotation(false), 'M', !project), item('Region from selection', () => addAnnotation(true), undefined, !selected)],
     Special: [
-      fx('Insert Silence…', 'insertSilence'),
       item(
         'Repair this click',
         () => {
@@ -548,23 +608,34 @@ export default function StudioPage() {
       ),
     ],
     Process: [
+      fx('Auto Trim / Crop…', 'autoTrim'),
       fx('Channel Converter…', 'channelOp'),
       fx('DC Offset…', 'dc'),
-      fx('EQ › Parametric…', 'eq'),
-      fx('Filter › High-pass / Low-pass…', 'filter'),
-      fx('Fade › In / Out…', 'fade'),
-      fx('Insert Silence…', 'insertSilence'),
+      sub('EQ', [fx('Parametric…', 'eq')]),
+      sub('Filter', [fx('High-pass / Low-pass…', 'filter')]),
+      sub('Fade', [item('In', () => void commit({ type: 'fade', ...range, direction: 'in', shape: 'log' }), undefined, !length), item('Out', () => void commit({ type: 'fade', ...range, direction: 'out', shape: 'log' }), undefined, !length), fx('Graphic…', 'fade')]),
       fx('Normalize…', 'normalize'),
+      item('Normalize to LUFS…', () => showEffect('normalize', 1), undefined, !length),
       fx('Reverse…', 'reverse'),
       fx('Time Stretch…', 'timeStretch'),
       fx('Volume…', 'gain'),
     ],
     Effects: [
-      fx('Dynamics › Compressor…', 'compress'),
-      fx('Pitch › Shift…', 'pitchShift'),
+      sub('Dynamics', [fx('Compressor…', 'compress')]),
+      sub('Pitch', [fx('Shift…', 'pitchShift')]),
       fx('Limiter…', 'limit'),
     ],
     Tools: [
+      fx('DeHum…', 'dehum'),
+      fx('DeHiss…', 'dehiss'),
+      fx('DeClipper…', 'declip'),
+      fx('DeClicker / DeCrackler…', 'declick'),
+      item('Loudness Meters…', () => openMeasurement('loudness'), undefined, !length),
+      item('Statistics…', () => openMeasurement('statistics'), undefined, !length),
+      item('Find Clipping', () => void findProblem('clipping'), undefined, !length),
+      item('Find Glitch', () => void findProblem('glitch'), undefined, !length),
+      item('Regions List…', () => setRegionsVisible(true), undefined, !project),
+      sub('Repair', [fx('Copy Other Channel / Interpolate / Replace…', 'repair')]),
       fx('Noise Reduction…', 'denoise'),
       fx('Click and Crackle Removal…', 'declick'),
       fx('Clipped Peak Restoration…', 'declip'),
@@ -577,9 +648,10 @@ export default function StudioPage() {
       item('Batch Processing…', () => setUtility('batch')),
     ],
     Options: [item('Preferences…', () => setUtility('preferences'))],
+    Window: [item('Cascade', () => setArrangement('cascade'), undefined, !project), item('Tile', () => setArrangement('tile'), undefined, !project), item(project?.name ?? '(no file open)', () => { document.querySelector<HTMLElement>('[data-testid=studio-waveform]')?.focus() }, undefined, !project)],
     Help: [
       item('Keyboard shortcuts', () => setUtility('help'), 'F1'),
-      item('About Swar Studio', () => setUtility('about')),
+      item('About NeeruAI…', () => setUtility('about')),
     ],
   }
   const invoke = (entry: MenuItem) => {
@@ -594,17 +666,18 @@ export default function StudioPage() {
       if (e.key === 'Escape') {
         setMenu(undefined)
         setContext(undefined)
+        if (effect && !busy) { playback.endPreview(); if (render) playback.setAudio(render.audio); if (project) playback.seek(project.selection.start / rate); setEffect(undefined) }
         return
       }
       if (
-        (e.target as HTMLElement).closest('input,select,textarea,dialog') ||
+        (e.target as HTMLElement).closest('input,select,textarea,[contenteditable=true]') ||
         busy ||
-        effect ||
         utility
       )
         return
       const ctrl = e.ctrlKey || e.metaKey,
         key = e.key.toLowerCase()
+      if (effect && !((ctrl && key === 'a') || [' ', 'home', 'end'].includes(key))) return
       const menuKeys: Record<string, [string, string]> = {
         n: ['File', 'New…'],
         o: ['File', 'Open…'],
@@ -615,7 +688,9 @@ export default function StudioPage() {
         t: ['Edit', 'Trim / Crop'],
         a: ['Edit', 'Select All'],
       }
-      if (ctrl && menuKeys[key]) {
+      if (ctrl && e.shiftKey && key === 'p') {
+        e.preventDefault(); if (project) setUtility('properties')
+      } else if (ctrl && menuKeys[key]) {
         e.preventDefault()
         const [m, label] = menuKeys[key]
         invoke(menus[m].find((x) => x?.label === label) ?? null)
@@ -635,11 +710,13 @@ export default function StudioPage() {
       } else if (key === 'home' || key === 'end') {
         e.preventDefault()
         const pos = key === 'home' ? 0 : length
-        selectRange({ start: pos, end: pos })
-        playback.seek(pos / rate)
+        selectRange(e.shiftKey && project ? { start: key === 'home' ? 0 : project.selection.start, end: key === 'home' ? project.selection.end : length } : { start: pos, end: pos })
+        if (!e.shiftKey) playback.seek(pos / rate)
       } else if (key === 'arrowup' || key === 'arrowdown') {
         e.preventDefault()
         zoom(key === 'arrowup' ? 0.5 : 2)
+      } else if (key === 'm' && !ctrl) {
+        e.preventDefault(); addAnnotation(false)
       } else if (key === 'f1') {
         e.preventDefault()
         setUtility('help')
@@ -668,34 +745,29 @@ export default function StudioPage() {
     </ClassicButton>
   )
   const contextEntries = [
-    menus.Edit[4],
-    menus.Edit[5],
-    menus.Edit[6],
-    menus.Edit[7],
-    menus.Edit[8],
-    menus.Edit[10],
-    item('Play Selection', () => play(true), undefined, !selected),
+    ...['Cut', 'Copy', 'Paste', 'Delete (Clear)', 'Trim / Crop', 'Select All'].map((label) => menus.Edit.find((entry) => entry?.label === label) ?? null),
+    item('Play', () => play(selected), undefined, !length),
     item('Properties…', () => setUtility('properties')),
   ]
   function menuList(entries: MenuItem[]) {
-    return entries.map((entry, i) =>
-      entry ? (
-        <button
-          key={entry.label}
-          role="menuitem"
-          aria-label={entry.label}
-          disabled={entry.disabled || !!busy}
-          onMouseEnter={() => setHint(entry.hint ?? entry.label)}
-          onClick={() => invoke(entry)}
-        >
-          <span className="menu-check">{entry.checked ? '✓' : ''}</span>
-          <span>{entry.label}</span>
-          <span className="accelerator">{entry.key}</span>
-        </button>
-      ) : (
-        <hr key={i} />
-      )
-    )
+    return entries.map((entry, i) => entry ? <div className={entry.submenu ? 'submenu-anchor' : 'menu-entry'} key={entry.label}>
+      <button role="menuitem" aria-label={entry.label} aria-haspopup={entry.submenu ? 'menu' : undefined}
+        disabled={entry.disabled || !!busy}
+        onMouseEnter={() => setHint(entry.hint ?? entry.label)}
+        onClick={(e) => { if (entry.submenu) e.currentTarget.parentElement?.classList.toggle('submenu-open'); else invoke(entry) }}
+        onKeyDown={(e) => {
+          if (entry.submenu && (e.key === 'ArrowRight' || e.key === 'Enter')) {
+            e.preventDefault(); e.stopPropagation(); e.currentTarget.parentElement?.classList.add('submenu-open')
+            e.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.classic-submenu button:not(:disabled)')?.focus()
+          } else if (e.key === 'ArrowLeft' && e.currentTarget.closest('.classic-submenu')) {
+            e.preventDefault(); e.stopPropagation(); const anchor = e.currentTarget.closest('.classic-submenu')!.parentElement!; anchor.classList.remove('submenu-open'); anchor.querySelector<HTMLButtonElement>(':scope > button')?.focus()
+          }
+        }}>
+        <span className="menu-check">{entry.checked ? '✓' : ''}</span><span>{entry.label}</span>
+        <span className="accelerator">{entry.submenu ? '▶' : entry.key}</span>
+      </button>
+      {entry.submenu && <div role="menu" className="classic-menu classic-submenu">{menuList(entry.submenu)}</div>}
+    </div> : <hr key={i} />)
   }
   return (
     <div
@@ -730,9 +802,10 @@ export default function StudioPage() {
       />
       <div className="classic-title app-title">
         <span>
-          <span className="app-mark">∿</span> Swar Studio - [{project?.name ?? 'Untitled'}]
+          <span className="app-mark">∿</span> NeeruAI - [{project?.name ?? 'Untitled'}]
         </span>
-        <span className="title-description">Audio Restoration Studio</span>
+        <span className="mobile-credit">by Ujjwal</span>
+        <span className="title-description">Audio Restoration Studio · by Ujjwal</span>
       </div>
       <nav
         className="classic-menubar"
@@ -758,8 +831,8 @@ export default function StudioPage() {
               )
             } else {
               const items = [
-                ...parent.querySelectorAll<HTMLButtonElement>(
-                  '.classic-menu button:not(:disabled)'
+                ...button.closest('[role=menu]')!.querySelectorAll<HTMLButtonElement>(
+                  ':scope > .menu-entry > button:not(:disabled), :scope > .submenu-anchor > button:not(:disabled)'
                 ),
               ]
               items[
@@ -832,7 +905,7 @@ export default function StudioPage() {
                 type: 'paste',
                 ...project.selection,
                 clip: clipboard,
-                boundaryFade: true,
+                boundaryFade: false,
               })
           },
           !project || !clipboard
@@ -849,7 +922,7 @@ export default function StudioPage() {
           'delete',
           'Delete',
           () => {
-            if (project) void commit({ type: 'delete', ...project.selection, boundaryFade: true })
+            if (project) void commit({ type: 'delete', ...project.selection, boundaryFade: false })
           },
           !selected
         )}
@@ -871,17 +944,16 @@ export default function StudioPage() {
       </div>
       <div className="toolbar transport-toolbar">
         <span className="gripper" />
-        {toolbar('play', 'Play All', () => play(false, true), !length)}
+        {toolbar('playAll', 'Play All', () => play(false, true), !length)}
         {toolbar('play', 'Play Selection', () => play(true), !length)}
         {toolbar(
           'pause',
           'Pause',
           () => {
-            playback.pause()
-            paused.current = true
-            setPlaying(false)
+            if (paused.current) play(playMode.current === 'selection')
+            else { playback.pause(); paused.current = true; setPlaying(false) }
           },
-          !playing
+          !playing && !paused.current
         )}
         {toolbar('stop', 'Stop', stop, !length)}
         <i />
@@ -926,9 +998,26 @@ export default function StudioPage() {
         <i />
         {toolbar('loop', 'Loop selection', toggleLoop, !project, loop)}
         <span className="transport-hint">
-          {playing ? 'Playing' : 'Stopped'} {loop ? '· Loop' : ''}
+          {playing ? 'Playing' : paused.current ? 'Paused' : 'Stopped'} {loop ? '· Loop' : ''}
         </span>
       </div>
+      {proTools && <div className="toolbar pro-tools" role="toolbar" aria-label="Pro Tools">
+        <span className="gripper" /><span className="toolbar-label">Pro Tools</span>
+        {toolbar('hum', 'DeHum', () => showEffect('dehum'), !length)}
+        {toolbar('hiss', 'DeHiss', () => showEffect('dehiss'), !length)}
+        {toolbar('declip', 'DeClipper', () => showEffect('declip'), !length)}
+        {toolbar('click', 'DeClicker / DeCrackler', () => showEffect('declick'), !length)}<i />
+        {toolbar('loudness', 'Loudness Meters', () => openMeasurement('loudness'), !length)}
+        {toolbar('normalize', 'Normalize to LUFS', () => showEffect('normalize', 1), !length)}
+        {toolbar('statistics', 'Statistics', () => openMeasurement('statistics'), !length)}
+        {toolbar('findClip', 'Find Clipping', () => void findProblem('clipping'), !length)}
+        {toolbar('findGlitch', 'Find Glitch', () => void findProblem('glitch'), !length)}<i />
+        {toolbar('crop', 'Auto Trim / Crop', () => showEffect('autoTrim'), !length)}
+        {toolbar('repair', 'Repair short selection', () => showEffect('repair'), !selected)}
+        {toolbar('marker', 'Insert marker', () => addAnnotation(false), !project)}
+        {toolbar('regions', 'Regions List', () => setRegionsVisible(true), !project)}
+        {toolbar('channels', 'Channel Converter', () => showEffect('channelOp'), !length)}
+      </div>}
       {error && (
         <div className="studio-error" role="alert">
           {error}
@@ -937,7 +1026,7 @@ export default function StudioPage() {
           </button>
         </div>
       )}
-      <div className="mdi-workspace">
+      <div className={`mdi-workspace ${arrangement}`}>
         {project && render ? (
           <>
             <div className="editor-column">
@@ -958,6 +1047,7 @@ export default function StudioPage() {
                 onPlay={() => play(true)}
                 onStop={stop}
                 onLoop={toggleLoop}
+                onClose={closeProject}
                 onContext={(x, y) =>
                   setContext({
                     x: Math.min(x, window.innerWidth - 205),
@@ -1057,7 +1147,7 @@ export default function StudioPage() {
           </>
         ) : (
           <div className="studio-landing">
-            <div className="landing-title">Swar Studio</div>
+            <div className="landing-title">NeeruAI</div>
             <p>
               Choose <b>File › Open…</b> to edit a recording,
               <br />
@@ -1087,7 +1177,7 @@ export default function StudioPage() {
             {hint}
           </span>
           <span>{rate.toLocaleString()} Hz</span>
-          <span>32 bit float</span>
+          <span>{project?.source.bitDepth ? `${project.source.bitDepth} bit${project.source.float ? ' float' : ''}` : 'Depth unknown'}</span>
           <span>{render?.audio.channels.length === 2 ? 'Stereo' : 'Mono'}</span>
           <span data-testid="studio-duration">{timeLabel(length / rate)}</span>
           <span>{storage || 'Local storage'}</span>
@@ -1102,13 +1192,15 @@ export default function StudioPage() {
           {menuList(contextEntries)}
         </div>
       )}
+      {regionsVisible && project && render && <Regions items={project.annotations ?? []} audio={render.audio} onChange={(annotations) => setProject({ ...project, annotations, updatedAt: Date.now() })} onSelect={selectRange} onClose={() => setRegionsVisible(false)} />}
+      {measurement && project && <Measurements kind={measurement} client={client} playback={playback} range={range} revision={render} onClose={() => setMeasurement(undefined)} />}
       {effect && project && (
         <EffectDialog
           key={`${effect}:${effectPreset}`}
           kind={effect}
           initialPreset={effectPreset}
           range={
-            effect === 'channelOp'
+            effect === 'channelOp' || effect === 'autoTrim'
               ? { start: 0, end: length }
               : effect === 'insertSilence'
               ? { start: project.selection.start, end: project.selection.start }
@@ -1119,9 +1211,12 @@ export default function StudioPage() {
           spectral={{ ...spectral, size: spectralSettings.size }}
           busy={!!busy}
           onCapture={capture}
+          canCapture={selected}
+          channelCount={render?.audio.channels.length ?? 1}
           onClose={() => {
             playback.endPreview()
             playback.setAudio(render!.audio)
+            playback.seek(project.selection.start / rate)
             setEffect(undefined)
           }}
           onCommit={(op) => void commit(op)}
@@ -1139,6 +1234,8 @@ export default function StudioPage() {
       {utility === 'export' && project && render && (
         <ExportDialog
           audio={render.audio}
+          source={project.source}
+          peak={render.peak}
           name={project.name}
           selection={project.selection}
           onClose={() => setUtility(undefined)}
@@ -1154,10 +1251,11 @@ export default function StudioPage() {
         <ClassicDialog
           title={
             {
+              deleteProject: 'Delete Project',
               projects: 'Open Project',
               properties: 'Properties',
               help: 'Keyboard Shortcuts',
-              about: 'About Swar Studio',
+              about: 'About NeeruAI…',
               goto: 'Go To',
               new: 'New Recording',
               rename: 'Save Project As',
@@ -1168,6 +1266,14 @@ export default function StudioPage() {
           }
           onClose={() => setUtility(undefined)}
         >
+          {utility === 'deleteProject' && project && <>
+            <p>Delete “{project.name}” and its saved history from this browser? Audio shared by other projects is kept. Exported files are kept.</p>
+            <div className="dialog-footer"><ClassicButton onClick={() => {
+              const id = project.id
+              closeProject(); setUtility(undefined)
+              void deleteProject(id).then(() => removeRecent(id)).then(() => listProjects()).then(setProjects).catch((e) => setError(String(e)))
+            }}>Delete project</ClassicButton><ClassicButton onClick={() => setUtility(undefined)}>Cancel</ClassicButton></div>
+          </>}
           {utility === 'projects' && (
             <div className="project-list">
               <p>
@@ -1193,6 +1299,7 @@ export default function StudioPage() {
               <dd>{project.source.fileName}</dd>
               <dt>Sample rate</dt>
               <dd>{rate.toLocaleString()} Hz</dd>
+              <dt>Original depth</dt><dd>{project.source.bitDepth ? `${project.source.bitDepth} bit${project.source.float ? ' float' : ''}` : 'Unknown (compressed source)'}</dd>
               <dt>Working depth</dt>
               <dd>32 bit float (source import decoded to PCM)</dd>
               <dt>Channels</dt>
@@ -1202,7 +1309,7 @@ export default function StudioPage() {
                 {length.toLocaleString()} / {timeLabel(length / rate)}
               </dd>
               <dt>Source storage</dt>
-              <dd>{project.source.opfsPath ? 'OPFS' : 'IndexedDB'}</dd>
+              <dd>{project.source.opfsPath ? 'Device file storage' : 'Browser database'}</dd>
               <dt>History</dt>
               <dd>
                 {project.cursor} of {project.ops.length} operations
@@ -1226,7 +1333,7 @@ export default function StudioPage() {
           )}
           {utility === 'about' && (
             <>
-              <b>Swar Studio</b>
+              <b>NeeruAI</b><p>Version {version} · by Ujjwal</p><p>With React, Vite, Tailwind, Mediabunny, FFmpeg, Capacitor, idb, dnd-kit, Lucide and the open-source DSP contributors. See Help &amp; licences for notices.</p>
               <p>
                 Classic audio editing with local restoration DSP. Original interface artwork; no
                 vendor names, logos or assets. Automatic restoration uses signal processing, not a
@@ -1344,7 +1451,7 @@ export default function StudioPage() {
               </div>
             </form>
           )}
-          {!['goto', 'new', 'rename'].includes(utility) && (
+          {!['goto', 'new', 'rename', 'deleteProject'].includes(utility) && (
             <div className="dialog-footer">
               <ClassicButton onClick={() => setUtility(undefined)}>Close</ClassicButton>
             </div>

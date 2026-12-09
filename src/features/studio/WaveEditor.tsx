@@ -7,6 +7,7 @@ import type { SpectrogramTile } from './visuals'
 import { ClassicButton } from './ClassicDialog'
 import Icon from './Icon'
 import { timeLabel } from './Scopes'
+import TimeField from './TimeField'
 
 export interface SpectralSelection {
   lowHz: number
@@ -31,8 +32,8 @@ export function zoomView(
   factor: number,
   anchor = 0.5
 ) {
-  const span = Math.min(length, Math.max(32, (view.end - view.start) * factor))
-  const point = view.start + anchor * (view.end - view.start)
+  const span = Math.min(length, Math.max(32, (Math.max(1, view.end - view.start)) * factor))
+  const point = view.start + anchor * (Math.max(1, view.end - view.start))
   const start = Math.max(0, Math.min(length - span, point - span * anchor))
   return { start: Math.round(start), end: Math.round(start + span) }
 }
@@ -54,6 +55,7 @@ export default function WaveEditor({
   onStop,
   onLoop,
   onContext,
+  onClose,
 }: {
   audio: AudioData
   project: Project
@@ -72,10 +74,13 @@ export default function WaveEditor({
   onStop: () => void
   onLoop: () => void
   onContext: (x: number, y: number) => void
+  onClose: () => void
 }) {
   const host = useRef<HTMLDivElement>(null),
     wave = useRef<HTMLCanvasElement>(null),
     mini = useRef<HTMLCanvasElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const scrollDrag = useRef<{ x: number; start: number } | null>(null)
   const spec = useRef<HTMLCanvasElement>(null),
     line = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800),
@@ -150,7 +155,7 @@ export default function WaveEditor({
     ctx.fillStyle = view.paperColor ?? '#fff'
     ctx.fillRect(0, 0, width, height)
     const toX = (sample: number) =>
-      ruler + ((sample - view.start) / (view.end - view.start)) * plotWidth
+      ruler + ((sample - view.start) / (Math.max(1, view.end - view.start))) * plotWidth
     const sx = Math.max(ruler, toX(selection.start)),
       ex = Math.min(width, toX(selection.end))
     if (ex > sx) {
@@ -223,7 +228,7 @@ export default function WaveEditor({
     ctx.moveTo(0, top - 0.5)
     ctx.lineTo(width, top - 0.5)
     ctx.stroke()
-    const seconds = (view.end - view.start) / rate,
+    const seconds = (Math.max(1, view.end - view.start)) / rate,
       desired = seconds / (plotWidth / 105)
     const power = 10 ** Math.floor(Math.log10(Math.max(0.00001, desired)))
     const tick = [1, 2, 5, 10].map((x) => x * power).find((x) => x >= desired) ?? power * 10
@@ -236,7 +241,16 @@ export default function WaveEditor({
       ctx.lineTo(x + 0.5, 27)
       ctx.stroke()
     }
-  }, [width, height, audio, view, selection, peaks, overview, plotWidth])
+    for (const a of project.annotations ?? []) {
+      for (const pos of new Set([a.start, a.end])) {
+        const x = ruler + (pos - view.start) / Math.max(1, view.end - view.start) * plotWidth
+        if (x < ruler || x > width) continue
+        ctx.strokeStyle = '#386d28'; ctx.beginPath(); ctx.moveTo(x, 27); ctx.lineTo(x, height); ctx.stroke()
+        ctx.fillStyle = '#fff2a1'; ctx.fillRect(x + 1, 28, Math.min(100, a.name.length * 6 + 6), 14)
+        ctx.fillStyle = '#213b1b'; ctx.fillText(a.name, x + 3, 38)
+      }
+    }
+  }, [width, height, audio, view, selection, peaks, overview, plotWidth, project.annotations])
   useEffect(() => {
     const ctx = setupCanvas(mini.current!, width, 39)
     ctx.fillStyle = '#f5f4e9'
@@ -251,7 +265,7 @@ export default function WaveEditor({
       ctx.stroke()
     }
     const start = (view.start / Math.max(1, length)) * width,
-      span = ((view.end - view.start) / Math.max(1, length)) * width
+      span = ((Math.max(1, view.end - view.start)) / Math.max(1, length)) * width
     ctx.fillStyle = '#316ac51c'
     ctx.fillRect(start, 0, span, 39)
     ctx.strokeStyle = '#285ca1'
@@ -283,8 +297,8 @@ export default function WaveEditor({
         Math.max(10, 178 - fraction * 174)
       )
     }
-    const x = ruler + ((selection.start - view.start) / (view.end - view.start)) * plotWidth
-    const right = ruler + ((selection.end - view.start) / (view.end - view.start)) * plotWidth
+    const x = ruler + ((selection.start - view.start) / (Math.max(1, view.end - view.start))) * plotWidth
+    const right = ruler + ((selection.end - view.start) / (Math.max(1, view.end - view.start))) * plotWidth
     const freqY = (hz: number) =>
       180 *
       (1 -
@@ -306,13 +320,13 @@ export default function WaveEditor({
       const pos = playback.position * rate
       if (line.current) {
         line.current.style.left = `${
-          ruler + ((pos - view.start) / (view.end - view.start)) * plotWidth
+          ruler + ((pos - view.start) / (Math.max(1, view.end - view.start))) * plotWidth
         }px`
         line.current.style.display =
-          playback.isPlaying && pos >= view.start && pos <= view.end ? 'block' : 'none'
+          (playback.isPlaying || playback.isPaused) && pos >= view.start && pos <= view.end ? 'block' : 'none'
       }
       if (follow && playback.isPlaying && pos > view.end && performance.now() - lastFollow > 200) {
-        const start = Math.min(length - (view.end - view.start), pos)
+        const start = Math.min(length - (Math.max(1, view.end - view.start)), pos)
         lastFollow = performance.now()
         onView({ start, end: start + view.end - view.start })
       }
@@ -325,7 +339,7 @@ export default function WaveEditor({
     const x = e.clientX - e.currentTarget.getBoundingClientRect().left
     return Math.max(
       0,
-      Math.min(length, Math.round(view.start + ((x - ruler) / plotWidth) * (view.end - view.start)))
+      Math.min(length, Math.round(view.start + ((x - ruler) / plotWidth) * (Math.max(1, view.end - view.start))))
     )
   }
   const frequencyAt = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -349,7 +363,7 @@ export default function WaveEditor({
     const start = sampleAt(e),
       hz = spectralDrag ? frequencyAt(e) : undefined
     drag.current = {
-      start: e.shiftKey ? selection.start : start,
+      start: e.shiftKey ? (Math.abs(start - selection.start) < Math.abs(start - selection.end) ? selection.end : selection.start) : start,
       hz,
       x: e.clientX,
       y: e.clientY,
@@ -358,8 +372,8 @@ export default function WaveEditor({
     }
     if (e.shiftKey)
       onSelection({
-        start: Math.min(selection.start, start),
-        end: Math.max(selection.start, start),
+        start: Math.min(drag.current.start, start),
+        end: Math.max(drag.current.start, start),
       })
     else onSelection({ start, end: start })
     if (e.pointerType === 'touch')
@@ -400,18 +414,20 @@ export default function WaveEditor({
     if (d && tool === 'zoom' && d.moved && selection.end > selection.start)
       onView({ start: selection.start, end: selection.end })
     else if (d && tool === 'zoom' && !d.moved)
-      onView(zoomView(view, length, 0.5, (sampleAt(e) - view.start) / (view.end - view.start)))
+      onView(zoomView(view, length, 0.5, (sampleAt(e) - view.start) / (Math.max(1, view.end - view.start))))
     drag.current = null
     if (pointers.current.size < 2) gesture.current = null
   }
   useEffect(() => () => clearTimeout(longPress.current), [])
+  const span = view.end - view.start, maxStart = Math.max(0, length - span)
+  const pan = (value: number) => { const start = Math.max(0, Math.min(maxStart, Math.round(value))); onView({ start, end: start + span }) }
   return (
     <div className="data-window" ref={host}>
       <div className="classic-title child-title">
         <span>
           ▤ {project.name} — {audio.channels.length === 1 ? 'Mono' : 'Stereo'}
         </span>
-        <span className="child-max">▣</span>
+        <button type="button" className="child-max" aria-label="Close file" title="Close" onClick={onClose}>×</button>
       </div>
       <canvas
         className="overview"
@@ -459,9 +475,11 @@ export default function WaveEditor({
         }}
       >
         <canvas
+          id="studio-wave-canvas"
           ref={wave}
           className={`waveform ${tool}`}
           style={{ height }}
+          tabIndex={0}
           role="img"
           aria-label="Audio waveform. Click to seek, drag to select. Use the selection fields for precise keyboard editing."
           data-testid="studio-waveform"
@@ -498,21 +516,31 @@ export default function WaveEditor({
             <Icon name="loop" />
           </ClassicButton>
         </div>
-        <input
-          className="scrollbar"
-          aria-label="Horizontal scroll"
-          type="range"
-          min="0"
-          max={Math.max(0, length - (view.end - view.start))}
-          value={view.start}
-          step="1"
-          onChange={(e) => {
-            const start = +e.target.value
-            onView({ start, end: start + view.end - view.start })
-          }}
-        />
+        <div className="xp-hscroll scrollbar" role="scrollbar" aria-label="Horizontal scroll"
+          aria-controls="studio-wave-canvas" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={maxStart} aria-valuenow={view.start} tabIndex={0}
+          onKeyDown={(e) => {
+            const shifts: Record<string, number> = { ArrowLeft: -span / 10, ArrowRight: span / 10, PageUp: -span, PageDown: span }
+            if (e.key === 'Home') pan(0)
+            else if (e.key === 'End') pan(maxStart)
+            else if (e.key in shifts) pan(view.start + shifts[e.key])
+            else return
+            e.preventDefault(); e.stopPropagation()
+          }}>
+          <button type="button" className="arrow" aria-label="Scroll left" onClick={() => pan(view.start - span / 10)}>◄</button>
+          <div className="track" ref={trackRef} onPointerDown={(e) => {
+            if (e.target !== e.currentTarget) return
+            const r = e.currentTarget.getBoundingClientRect()
+            pan((e.clientX - r.left) / r.width * length < view.start ? view.start - span : view.start + span)
+          }}>
+            <div className="thumb" style={{ left: (length ? view.start / length * 100 : 0) + '%', width: (length ? Math.min(100, span / length * 100) : 100) + '%' }}
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrollDrag.current = { x: e.clientX, start: view.start } }}
+              onPointerMove={(e) => { const d = scrollDrag.current; if (d && trackRef.current) pan(d.start + (e.clientX - d.x) / trackRef.current.clientWidth * length) }}
+              onPointerUp={() => { scrollDrag.current = null }} onPointerCancel={() => { scrollDrag.current = null }} />
+          </div>
+          <button type="button" className="arrow" aria-label="Scroll right" onClick={() => pan(view.start + span / 10)}>►</button>
+        </div>
         <span className="zoom-ratio">
-          1:{Math.max(1, Math.round((view.end - view.start) / plotWidth))}
+          1:{Math.max(1, Math.round((Math.max(1, view.end - view.start)) / plotWidth))}
         </span>
         <ClassicButton aria-label="Zoom in" onClick={() => onView(zoomView(view, length, 0.5))}>
           +
@@ -522,45 +550,16 @@ export default function WaveEditor({
         </ClassicButton>
       </div>
       <div className="selection-strip">
-        <span>Selection (seconds):</span>
-        <label>
-          Start{' '}
-          <input
-            aria-label="Selection start"
-            type="number"
-            min="0"
-            max={length / rate}
-            step={1 / rate}
-            value={Number((selection.start / rate).toFixed(6))}
-            onChange={(e) => {
-              const start = Math.min(length, Math.max(0, Math.round(+e.target.value * rate)))
-              onSelection({ start, end: Math.max(start, selection.end) })
-            }}
-          />
-        </label>
-        <label>
-          End{' '}
-          <input
-            aria-label="Selection end"
-            type="number"
-            min="0"
-            max={length / rate}
-            step={1 / rate}
-            value={Number((selection.end / rate).toFixed(6))}
-            onChange={(e) =>
-              onSelection({
-                start: selection.start,
-                end: Math.min(
-                  length,
-                  Math.max(selection.start, Math.round(+e.target.value * rate))
-                ),
-              })
-            }
-          />
-        </label>
-        <label>
-          Length <output>{((selection.end - selection.start) / rate).toFixed(6)}</output>
-        </label>
+        <TimeField label="Selection start" samples={selection.start} rate={rate} onCommit={(start) => {
+          if (start > length) return 'Start is past the end of the file.'
+          onSelection({ start, end: Math.max(start, selection.end) })
+        }} />
+        <TimeField label="Selection end" samples={selection.end} rate={rate} onCommit={(end) => {
+          if (end < selection.start) return 'End must be at or after Start.'
+          if (end > length) return 'End is past the end of the file.'
+          onSelection({ start: selection.start, end })
+        }} />
+        <label>Length <input className="sel-field sunken" aria-label="Selection length" readOnly value={timeLabel((selection.end - selection.start) / rate)} /></label>
         {view.spectrogram && (
           <span>
             {spectral.lowHz.toFixed(0)} – {spectral.highHz.toFixed(0)} Hz

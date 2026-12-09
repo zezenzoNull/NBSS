@@ -42,7 +42,7 @@ export default function Scopes({
         meter.clearRect(0, 0, w, h)
         meter.fillStyle = '#141b12'
         meter.fillRect(0, 0, w, h)
-        for (let c = 0; c < 2; c++) {
+        for (let c = 0; c < Math.min(2, playback.channelCount); c++) {
           values.fill(0)
           playback.channels[c]?.getFloatTimeDomainData(values)
           let peak = 0,
@@ -80,7 +80,7 @@ export default function Scopes({
         meter.fillStyle = '#c4cbbf'
         for (let db = 0; db <= 60; db += 12)
           meter.fillText(String(db ? -db : 0), 55, 19 + (db / 60) * 192)
-        meter.fillText('L    R', 9, 222)
+        meter.fillText(playback.channelCount === 1 ? 'Mono' : 'L    R', 9, 222)
       }
       const ctx = canvas.current?.getContext('2d')
       if (ctx) {

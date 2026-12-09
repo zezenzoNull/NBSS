@@ -20,6 +20,6 @@ it('renders the classic landing shell and implemented menus without a worker', a
   expect(screen.getByRole('navigation', { name: 'Studio menus' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Open recording…' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Tools', exact: true })).toBeTruthy()
-  expect(screen.getByText('Swar Studio - [Untitled]')).toBeTruthy()
+  expect(screen.getByText('NeeruAI - [Untitled]')).toBeTruthy()
   expect(screen.queryByText('Studio (coming soon)')).toBeNull()
 })
